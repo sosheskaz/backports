@@ -1,8 +1,25 @@
 name: FreeBSD and OPNsense pkg
 
 on:
+  # Everything that decides what the feeds hold or how they are published. A
+  # push that changes none of it would rebuild, for hours, what is already
+  # published. Must cover everything pkg-plan-matches.sh compares: a run that
+  # finds it changed on main fails, and only the newer push's run can publish.
   push:
     branches: [main]
+    paths:
+      - '.github/workflows/pkg.yml'
+      - '.github/workflows/pkg-client.yml'
+      - '.github/workflows/pkg-validate.yml'
+      - 'packages/*.env'
+      - 'packaging/pkg/**'
+      - 'scripts/*-pkg.sh'
+      - 'scripts/*-pkg-*.sh'
+      - 'scripts/pkg-*'
+      - 'scripts/publish-pkg.py'
+      - 'scripts/lib/common.sh'
+      - 'scripts/lib/pkg-*.sh'
+      - 'tests/pkg-native-examples.sh' # verify-pkg-site.sh runs it
   workflow_dispatch: {}
 
 permissions: {}
@@ -41,6 +58,18 @@ jobs:
         with:
           pattern: pkg-build-*
           path: pkg-artifacts
+      # The build takes long enough for main to move on. Only a commit that
+      # changes the packages makes these ones stale. Checked last, because a
+      # published version can't be replaced.
+      - name: Check that main still plans these packages
+        run: |
+          . scripts/lib/common.sh
+          retry timeout 120 git fetch --quiet --no-tags --depth=1 origin main
+          current=$(scripts/pkg-plan-matches.sh FETCH_HEAD)
+          [[ $current == true ]] || {
+            echo "::error::A newer main commit changed the BSD packages or their pipeline. Its own run publishes them; check that it did."
+            exit 1
+          }
       - name: Publish verified package assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,7 +84,6 @@ jobs:
           trap 'rm -f -- "$signing_key"' EXIT
           printf '%s\n' "$signing_pem" > "$signing_key"
           unset signing_pem
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
           mv pkg-artifacts/pkg-build-freebsd pkg-artifacts/freebsd
           mv pkg-artifacts/pkg-build-opnsense pkg-artifacts/opnsense
           scripts/plan-pkg.sh > pkg-plan.json
@@ -154,12 +182,20 @@ jobs:
     outputs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - name: Require the current default-branch commit
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Again, because an older failed deployment may be retried after a newer
+      # release.
+      - name: Check that main still plans these packages
         run: |
-          # An older failed deployment may be retried after a newer release.
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          . scripts/lib/common.sh
+          retry timeout 120 git fetch --quiet --no-tags --depth=1 origin main
+          current=$(scripts/pkg-plan-matches.sh FETCH_HEAD)
+          [[ $current == true ]] || {
+            echo "::error::A newer main commit changed the BSD packages or their pipeline. Its own run publishes them; check that it did."
+            exit 1
+          }
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deploy
         with:

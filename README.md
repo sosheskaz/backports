@@ -149,7 +149,14 @@ verifying the release archive. Renovate's manifest update supplies the
 same release to APT and pkg. For other packages, update the pinned ports
 recipe and its distinfo in the same PR when the upstream version changes.
 The required `build-result` check includes both native package builds and
-signed install rehearsals for changes to the package inputs.
+signed install rehearsals for changes to the package inputs. It skips them
+when `scripts/pkg-plan-matches.sh` finds the same BSD packages before and
+after, as for a new Debian revision.
+On `main`, `pkg.yml` runs only for pushes that change the packages or how
+they are published. Before publishing and again before deploying, it compares
+its packages with the newest `main`: unrelated commits don't matter, and if
+the packages or their pipeline changed it fails and leaves them to the newer
+run.
 
 CI builds only the versions that aren't published yet, since a published one
 is never replaced. It downloads the others from their GitHub releases, checks

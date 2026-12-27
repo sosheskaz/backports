@@ -90,6 +90,7 @@ jobs:
           # upload.yml relies on it.
           pipeline=(--rebuild-all-on scripts/ --rebuild-all-on packaging/ --rebuild-all-on .github/workflows/build.yml --rebuild-all-on .github/workflows/trixie-publish.yml)
           rehearse_pkg=false
+          manifests=false
           case $EVENT in
             pull_request)
               args=(--base "$PR_BASE")
@@ -116,9 +117,15 @@ jobs:
                     rebuild_apt=true
                     rehearse_pkg=true ;;
                   packages/*.env)
-                    rehearse_pkg=true ;;
+                    manifests=true ;;
                 esac
               done <"$changed"
+              # A manifest also holds what only APT uses, such as a Debian
+              # revision, and the BSD rehearsal takes hours. Rehearse if unsure.
+              if [[ $manifests == true && $rehearse_pkg == false ]] &&
+                [[ $(scripts/pkg-plan-matches.sh "$(git merge-base "$PR_BASE" HEAD)") != true ]]; then
+                rehearse_pkg=true
+              fi
               if [[ $rebuild_apt == true ]]; then args+=("${pipeline[@]}"); fi
               ;;
             push) args=(--base "$PUSH_BEFORE" "${pipeline[@]}") ;;
