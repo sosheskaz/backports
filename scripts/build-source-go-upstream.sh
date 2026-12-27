@@ -78,13 +78,13 @@ if [[ $series != trixie && ${LP_USER:-} =~ $PACKAGE_NAME_RE ]] &&
 	# smoke test installing the built .debs) must not see this PPA's earlier
 	# uploads of the package being built.
 	add_ppa_source "$MANIFEST_PPA" "$series"
-	apt-get update --error-on=any
+	apt_update
 	if apt-cache show "$GO_TOOLCHAIN_PACKAGE" >/dev/null 2>&1; then
 		log "installing $GO_TOOLCHAIN_PACKAGE from the $MANIFEST_PPA PPA itself"
 		DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$GO_TOOLCHAIN_PACKAGE"
 	fi
 	remove_ppa_source "$MANIFEST_PPA"
-	apt-get update --error-on=any
+	apt_update
 fi
 # An installed toolchain stays visible to apt-cache through dpkg's status.
 if ! apt-cache show "$GO_TOOLCHAIN_PACKAGE" >/dev/null 2>&1; then

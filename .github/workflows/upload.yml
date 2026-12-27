@@ -26,6 +26,7 @@ permissions: {}
 jobs:
   plan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -64,6 +65,7 @@ jobs:
       matrix:
         target: ${{ fromJSON(needs.plan.outputs.matrix).include }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
     container: ubuntu:${{ matrix.target.series }}
     permissions:
       contents: read

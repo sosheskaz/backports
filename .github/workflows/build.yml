@@ -25,6 +25,7 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -51,12 +52,14 @@ jobs:
 
       - name: Rehearse the signed Debian archive
         run: |
+          sudo tee /etc/apt/apt.conf.d/80-ci-retries >/dev/null <<<'Acquire::Retries "6";'
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends aptly gnupg
           python3 tests/trixie-archive.py
 
   plan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -153,6 +156,7 @@ jobs:
         target: ${{ fromJSON(needs.plan.outputs.matrix).include }}
         arch: [amd64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 90 # the Go toolchain and its tests take about 30
     # --init makes PID 1 an init that reaps orphaned processes, as on
     # Launchpad's builders. Without it PID 1 is `tail -f /dev/null`, which
     # never reaps, so a test that waits for a killed process group to vanish
@@ -257,6 +261,7 @@ jobs:
     needs: [plan, build]
     if: needs.plan.outputs.ubuntu_count != '0'
     runs-on: ubuntu-26.04
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -325,6 +330,7 @@ jobs:
     if: always()
     needs: [lint, plan, build, rehearse-upload, pkg]
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
     permissions: {}
     steps:
       - name: Check job results

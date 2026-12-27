@@ -72,7 +72,7 @@ SOURCES
 	fi
 }
 write_debian_source https://deb.debian.org/debian
-apt-get update --error-on=any
+apt_update
 add_ppa_dependency_sources "$MANIFEST_PPA" "$series"
 
 source_versions() { apt-cache showsrc --only-source "$src" | sed -n 's/^Version: //p'; }
@@ -80,7 +80,7 @@ available=$(source_versions)
 if ! grep -Fxq -- "$ver" <<<"$available" && [[ -n $MANIFEST_DEBIAN_SNAPSHOT ]]; then
 	log "Debian $suite no longer has $src $ver; checking snapshot $MANIFEST_DEBIAN_SNAPSHOT"
 	write_debian_source "https://snapshot.debian.org/archive/debian/$MANIFEST_DEBIAN_SNAPSHOT/"
-	apt-get update --error-on=any
+	apt_update
 	available=$(source_versions)
 fi
 grep -Fxq -- "$ver" <<<"$available" ||
@@ -136,7 +136,7 @@ else
 	# accept only the release pocket); --suffix keeps PR and upload builds
 	# identical. stdin is closed so an unexpected prompt fails
 	# instead of hanging. The changelog entry reads "$message backport to $series."
-	backportpackage --dont-sign --release-pocket --suffix "$MANIFEST_PPA_SUFFIX" --message "$message" \
+	retry_launchpad_login backportpackage --dont-sign --release-pocket --suffix "$MANIFEST_PPA_SUFFIX" --message "$message" \
 		--destination "$series" --workdir "$bpwork" "$dsc" </dev/null
 fi
 

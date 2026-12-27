@@ -148,7 +148,7 @@ Suites: $series
 Components: main
 Signed-By: /etc/apt/keyrings/ppa-release-check.gpg
 SOURCES
-apt-get update --error-on=any
+apt_update
 available=$(apt-cache madison "$MANIFEST_DEP_NAME")
 if ! awk -F ' *[|] *' -v version="$version" -v origin="$uri " '
 	$2 == version && index($3, origin) == 1 { found=1 } END { exit !found }' <<<"$available"; then
