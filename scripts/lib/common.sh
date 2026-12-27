@@ -16,6 +16,73 @@ die() {
 	exit 1
 }
 
+# retry COMMAND...: run COMMAND until it succeeds, waiting out each of
+# RETRY_DELAYS (seconds, default "5 15 45") after a failure. Returns the last
+# failure's status. Only for commands that are safe to repeat, and that bound
+# their own run time: a hang is not a failure.
+retry() {
+	local delay status
+	local -a delays
+	read -r -a delays <<<"${RETRY_DELAYS-5 15 45}"
+	for delay in "${delays[@]}" ''; do
+		status=0
+		"$@" || status=$?
+		((status)) || return 0
+		[[ -n $delay ]] || break
+		log "$1 failed with status $status; trying again in ${delay}s"
+		sleep "$delay"
+	done
+	return "$status"
+}
+
+# apt_update: refresh the package indexes, as root or through sudo. Without
+# --error-on=any, apt-get exits 0 when it could not reach an archive, and the
+# failure only shows up later as "Unable to locate package". APT retries a
+# failed connection itself (setup-builder.sh sets how often); this also covers
+# what it doesn't, such as an archive caught in the middle of a mirror sync.
+apt_update() {
+	local delay output status
+	local -a sudo=() refresh=()
+	((EUID == 0)) || sudo=(sudo)
+	for delay in 5 15 30 ''; do
+		status=0
+		output=$("${sudo[@]}" env LC_ALL=C DEBIAN_FRONTEND=noninteractive \
+			apt-get update --error-on=any "${refresh[@]}" 2>&1) || status=$?
+		printf '%s\n' "$output" >&2
+		((status)) || return 0
+		# Asking again does not make an untrusted archive trusted.
+		[[ $output != *'is not signed'* && $output != *NO_PUBKEY* && -n $delay ]] || break
+		log "Retrying the APT index refresh in $delay seconds."
+		# Ask HTTP caches for fresh metadata and indexes. APT still verifies both.
+		refresh=(-o Acquire::http::No-Cache=true)
+		sleep "$delay"
+	done
+	return "$status"
+}
+
+# retry_launchpad_login COMMAND...: run COMMAND, and again after each of
+# RETRY_DELAYS if launchpadlib could not log in. backportpackage logs in before
+# it touches the source, without a retry of its own. It also asks Launchpad
+# later, but by then it has unpacked the source, and would stop to ask about
+# the directory if run again. So any other failure is returned at once.
+retry_launchpad_login() {
+	local delay errors status
+	local -a delays
+	read -r -a delays <<<"${RETRY_DELAYS-5 15 45}"
+	errors=$(mktemp)
+	for delay in "${delays[@]}" ''; do
+		status=0
+		"$@" 2>"$errors" || status=$?
+		cat -- "$errors" >&2
+		if ((status == 0)) || [[ -z $delay ]]; then break; fi
+		grep -q '/launchpadlib/launchpad\.py.* in login_anonymously' "$errors" || break
+		log "$1 could not reach Launchpad; trying again in ${delay}s"
+		sleep "$delay"
+	done
+	rm -f -- "$errors"
+	return "$status"
+}
+
 # Debian policy 5.6.1 (source/binary package names), and the archive's
 # version charset with an optional epoch.
 readonly PACKAGE_NAME_RE='^[a-z0-9][a-z0-9+.-]+$'
@@ -358,13 +425,13 @@ readonly LP_TRANSIENT=75
 # bounded so a hung connection cannot outlast a caller's deadline. Launchpad
 # sometimes hangs on a request it answers at once when asked again, so a
 # timeout, network error, 429 or 5xx is retried after each delay in
-# LP_RETRY_DELAYS (seconds, default "5 15") before giving up. One call can
-# so take about two minutes, and ppa-published.sh's wait can end that much
+# LP_RETRY_DELAYS (seconds, default "5 15 30 60") before giving up. One call
+# can so take about four and a half minutes, and ppa-published.sh's wait can end that much
 # past its deadline.
 # Returns 0, LP_TRANSIENT, or 44 for HTTP 404; other HTTP errors die.
 lp_get() {
 	local body status attempt=0 delays d
-	read -r -a delays <<<"${LP_RETRY_DELAYS-5 15}"
+	read -r -a delays <<<"${LP_RETRY_DELAYS-5 15 30 60}"
 	for d in "${delays[@]}"; do
 		[[ $d =~ ^[0-9]+$ ]] || die "LP_RETRY_DELAYS must be whole seconds, not '$d'"
 	done
@@ -524,7 +591,7 @@ add_ppa_dependency_sources() {
 		add_ppa_source "$dep" "$series"
 		log "the $ppa PPA builds against ppa:$LP_USER/$dep"
 	done
-	apt-get update --error-on=any
+	apt_update
 }
 
 # add_ppa_source PPA SERIES: add ppa:$LP_USER/PPA as an apt source, signed by

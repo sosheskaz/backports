@@ -237,7 +237,7 @@ test_a_missing_tag_is_an_error() {
 	upstream_repo upstream v0.75.0
 	write_upstream_manifest fzf v0.76.0 "$(tag_commit upstream v0.75.0)"
 	load fzf
-	assert_fails "could not fetch tag v0.76.0" go_upstream_fetch "file://$PWD/upstream" repo
+	RETRY_DELAYS='' assert_fails "could not fetch tag v0.76.0" go_upstream_fetch "file://$PWD/upstream" repo
 }
 
 # --- The tag's tree ----------------------------------------------------------

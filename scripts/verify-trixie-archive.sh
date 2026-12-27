@@ -6,6 +6,7 @@ signer=${2^^}
 dist=$3/dists/sosheskaz-trixie
 
 export DEBIAN_FRONTEND=noninteractive
+echo 'Acquire::Retries "6";' >/etc/apt/apt.conf.d/80-ci-retries
 apt-get update --error-on=any
 apt-get install -y --no-install-recommends ca-certificates curl gpg
 

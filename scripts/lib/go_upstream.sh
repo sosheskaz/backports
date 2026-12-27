@@ -24,6 +24,7 @@ env_without() {
 go_upstream_git() {
 	env_without GIT_
 	env "${ENV_WITHOUT[@]}" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 \
+		${GO_UPSTREAM_GIT_TIMEOUT:+timeout "$GO_UPSTREAM_GIT_TIMEOUT"} \
 		git -c core.attributesFile=/dev/null -c advice.detachedHead=false "$@"
 }
 
@@ -34,7 +35,9 @@ go_upstream_git() {
 go_upstream_fetch() {
 	local url=$1 repo=$2 got
 	go_upstream_git init --quiet "$repo"
-	go_upstream_git -C "$repo" fetch --quiet --depth 1 --no-tags -- "$url" "refs/tags/$MANIFEST_UPSTREAM_TAG" ||
+	# git waits five minutes for a connection, and http.lowSpeedTime does not
+	# shorten that, so bound each attempt.
+	GO_UPSTREAM_GIT_TIMEOUT=120 retry go_upstream_git -C "$repo" fetch --quiet --depth 1 --no-tags -- "$url" "refs/tags/$MANIFEST_UPSTREAM_TAG" ||
 		die "could not fetch tag $MANIFEST_UPSTREAM_TAG from $url"
 	got=$(go_upstream_git -C "$repo" rev-parse --verify --quiet 'FETCH_HEAD^{commit}') ||
 		die "$MANIFEST_UPSTREAM_TAG from $url is not a commit"

@@ -21,6 +21,7 @@ permissions: {}
 jobs:
   plan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -68,7 +69,7 @@ jobs:
         arch: [amd64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     container: ubuntu:${{ matrix.target.series }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
@@ -79,7 +80,13 @@ jobs:
     steps:
       - name: Install verification tools
         run: |
-          apt-get update --error-on=any
+          # git comes first, for the full checkout, so apt_update is not here yet.
+          echo 'Acquire::Retries "6";' >/etc/apt/apt.conf.d/80-ci-retries
+          for delay in 15 30 60 ''; do
+            if apt-get update --error-on=any; then break; fi
+            [ -n "$delay" ] || exit 1
+            sleep "$delay"
+          done
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git gnupg jq
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

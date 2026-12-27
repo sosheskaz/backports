@@ -623,6 +623,12 @@ are offline by construction. A change to `scripts/`, `packaging/` or
 `build.yml` rebuilds every package, so pipeline changes are tested before an
 upload relies on them.
 
+CI waits out short network failures: `setup-builder.sh` raises APT's own
+retries for the whole container, and `apt_update`, `retry`,
+`retry_launchpad_login` and `lp_get` in `scripts/lib/common.sh` cover index
+refreshes, git fetches and Launchpad. A package that fails to build is not
+retried.
+
 ## Debian archive setup
 
 1. Create a Cloudflare Pages Direct Upload project with production branch

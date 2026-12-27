@@ -12,6 +12,8 @@
 # only what it downloads itself. --cache-key prints that cache's key (and the
 # prefix of older keys to start from) for $GITHUB_OUTPUT, and installs nothing.
 set -euo pipefail
+# shellcheck source=scripts/lib/common.sh
+. "$(dirname "$0")/lib/common.sh"
 
 common=(ca-certificates curl jq)
 case ${1:?usage: setup-builder.sh build|upload} in
@@ -51,32 +53,15 @@ fi
 sudo=()
 ((EUID == 0)) || sudo=(sudo)
 
-update_build_indexes() {
-	local output status delay
-	local -a refresh=()
-	for delay in 5 15 30; do
-		if output=$("${sudo[@]}" env LC_ALL=C DEBIAN_FRONTEND=noninteractive \
-			apt-get update "${refresh[@]}" 2>&1); then
-			printf '%s\n' "$output"
-			return
-		else
-			status=$?
-		fi
-		printf '%s\n' "$output" >&2
-		[[ $output == *'Mirror sync in progress?'* ]] || return "$status"
-		printf 'Retrying the APT index refresh in %s seconds.\n' "$delay" >&2
-		# Ask HTTP caches for fresh metadata and indexes. APT still verifies both.
-		refresh=(-o Acquire::http::No-Cache=true)
-		sleep "$delay"
-	done
-	"${sudo[@]}" env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get update "${refresh[@]}"
-}
+# For every later apt command here too. APT's default of 3 gives up on an
+# archive it can't reach after about 7 seconds; it doubles the wait each time.
+"${sudo[@]}" tee /etc/apt/apt.conf.d/80-ci-retries >/dev/null <<<'Acquire::Retries "6";'
 
-# No --error-on=any here: hosted runners carry third-party apt sources whose
-# transient failures don't matter. build-source.sh applies it to the update
-# that authenticates the Debian source.
+# A build container has only its distribution's sources, so all of them must
+# load. Hosted runners carry third-party apt sources whose transient failures
+# don't matter.
 if [[ $1 == build ]]; then
-	update_build_indexes
+	apt_update
 else
 	"${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update
 fi
@@ -89,7 +74,7 @@ Suites: trixie-backports
 Components: main
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 SOURCES
-	"${sudo[@]}" apt-get update --error-on=any
+	apt_update
 fi
 if ((${#apt_opts[@]})); then
 	# Drop packages the archive no longer has, so the cache doesn't grow with
