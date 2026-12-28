@@ -5,35 +5,74 @@ readonly FREEBSD_PORTS=0e8e766122b2ee9c29d4573a8a425445d1fbfd13 # 2026Q4
 readonly OPNSENSE_PORTS=81b93c1a319a322ac1db3d314ad15bd5f0633f52 # 26.7.11
 readonly OPNSENSE_TOOLS=2fee0462869fbee0bf9159f4e4119e21cb2ddf2d # 26.7.11
 readonly OPNSENSE_BASE_SHA256=9543a9b0c39d797f3381df598256c3d6ea9bbfdd86c3950726b9a62f9e95f055
-readonly OPNSENSE_RUST_VERSION=1.99.1_4 # lang/rust in the pinned OPNsense ports tree
 
 fetch_https() {
 	curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 \
 		--max-time 600 --output "$2" "$1"
 }
 
-seed_opnsense_rust() {
-	local seed_dir=$1 version=$2 package="rust-$2.pkg" archive metadata osversion staged
-	archive="$seed_dir/All/$package"
-	if ! pkg-static -R "$seed_dir/repos" -o "PKG_DBDIR=$seed_dir/db" \
-		fetch -y -r OPNsense-aux -o "$seed_dir" "rust-$version" || [[ ! -s $archive ]]; then
-		printf 'The signed auxiliary package %s is unavailable. Building Rust from ports.\n' "$package"
-		return
-	fi
-	osversion=$(awk '$1 == "#define" && $2 == "__FreeBSD_version" { print $3; exit }' "$jail/usr/include/sys/param.h")
-	if ! metadata=$(tar -xOf "$archive" +COMPACT_MANIFEST) || ! jq -e \
-		--arg version "$version" --arg osversion "$osversion" '
-		.name == "rust" and .origin == "lang/rust" and .version == $version and
-		.abi == "FreeBSD:15:amd64" and .prefix == "/usr/local" and
-		((.annotations.FreeBSD_version | tonumber) <= ($osversion | tonumber))
-	' <<<"$metadata" >/dev/null; then
-		printf 'The auxiliary package %s has incompatible metadata. Building Rust from ports.\n' "$package"
-		return
-	fi
-	staged=$(mktemp "$packages_all/.aux-rust.XXXXXXXX")
-	install -m 0644 "$archive" "$staged"
-	mv "$staged" "$packages_all/$package"
-	printf 'Staged signed auxiliary package %s for Poudriere validation.\n' "$package"
+# Whether a staged port of these origins has crates to compile.
+builds_rust() {
+	local origin
+	while IFS= read -r origin; do
+		! grep -q '^SHA256 (.*/crates/' "$ports/$origin/distinfo" || return 0
+	done <"$1"
+	return 1
+}
+
+# Install Rust's own binaries, in the version that the ports tree wants. Its
+# recipe would compile Rust, for hours, unless the distribution still offers
+# that exact package. The hashes come from the release's signed manifest.
+stage_rust() {
+	local port="$ports/lang/rust" base=https://static.rust-lang.org/dist
+	local version release manifest component url hash archive staged size
+	version=$(awk '$1 == "PORTVERSION?=" || $1 == "PORTVERSION=" {print $2; exit}' "$port/Makefile")
+	[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "lang/rust has an unexpected version '$version'"
+	release="$version-x86_64-unknown-freebsd"
+	manifest="$work/rust.toml"
+	fetch_https "$base/channel-rust-$version.toml" "$manifest"
+	fetch_https "$base/channel-rust-$version.toml.asc" "$manifest.asc"
+	mkdir -m 0700 "$work/gnupg"
+	gpg --homedir "$work/gnupg" --batch --quiet --output "$work/rust-key.gpg" \
+		--dearmor "$packaging/rust/signing-key.asc"
+	gpgv --homedir "$work/gnupg" --keyring "$work/rust-key.gpg" "$manifest.asc" "$manifest" ||
+		die "The manifest of Rust $version isn't signed with Rust's key"
+
+	rm -rf -- "$port"
+	mkdir -p "$port" "$cache/backports-rust"
+	cp "$packaging/rust/pkg-descr" "$port/"
+	{
+		printf 'DISTVERSION=\t%s\n' "$version"
+		cat "$packaging/rust/Makefile"
+	} >"$port/Makefile"
+	for component in rustc cargo rust-std; do
+		read -r url hash < <(awk -F ' = ' -v table="[pkg.$component.target.x86_64-unknown-freebsd]" '
+			/^\[/ { wanted = $0 == table }
+			wanted && $1 == "xz_url" { url = $2 }
+			wanted && $1 == "xz_hash" { hash = $2 }
+			END { gsub(/"/, "", url); gsub(/"/, "", hash); print url, hash }' "$manifest")
+		archive="$component-$release.tar.xz"
+		[[ $url == "$base/"*"/$archive" && $hash =~ ^[0-9a-f]{64}$ ]] ||
+			die "Rust $version has no $component for FreeBSD"
+		staged="$cache/backports-rust/$archive"
+		fetch_https "$url" "$staged"
+		[[ $(sha256 -q "$staged") == "$hash" ]] || die "SHA-256 mismatch for $archive"
+		read -r size < <(wc -c <"$staged")
+		printf 'SHA256 (backports-rust/%s) = %s\nSIZE (backports-rust/%s) = %s\n' \
+			"$archive" "$hash" "$archive" "$size" >>"$port/distinfo"
+	done
+	printf 'Using the official Rust %s binaries.\n' "$version"
+}
+
+# Offer the published packages to Poudriere. It uses one if a port that it
+# builds depends on it, as Go programs do on our Go toolchain, after checking
+# the version, ABI, options and dependencies. Otherwise it builds it again.
+seed_published() {
+	local directory=$1 file
+	for file in "$directory"/packages/*/*.pkg; do
+		[[ -s $file ]] || die "no published packages in $directory"
+		install -m 0644 "$file" "$packages_all/"
+	done
 }
 
 ports_checkout() {

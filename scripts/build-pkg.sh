@@ -8,14 +8,16 @@ die() {
 	exit 1
 }
 
-[[ $# == 3 ]] || die 'usage: build-pkg.sh {freebsd|opnsense} PLAN_JSON OUTPUT'
+[[ $# == 3 || $# == 4 ]] || die 'usage: build-pkg.sh {freebsd|opnsense} PLAN_JSON OUTPUT [PUBLISHED]'
 channel=$1
 plan=$2
 output=$3
+# Packages of this plan that are published already, and so aren't built.
+published=${4:-}
 [[ $channel == freebsd || $channel == opnsense ]] || die "unknown pkg channel '$channel'"
 [[ $(uname -s)/$(uname -m) == FreeBSD/amd64 && $EUID == 0 ]] ||
 	die 'build-pkg.sh requires root on a disposable FreeBSD amd64 VM'
-for command in curl git jq make poudriere sha256; do
+for command in curl git gpg gpgv jq make poudriere sha256; do
 	command -v "$command" >/dev/null || die "missing build tool: $command"
 done
 
@@ -117,13 +119,15 @@ if [[ $channel == opnsense ]]; then
 	[[ $(sha256 -q "$work/base.txz") == "$OPNSENSE_BASE_SHA256" ]] ||
 		die 'OPNsense 26.7.11 base digest mismatch'
 	jail_method="tar=$work/base.txz"
-	# Keep the OPNsense Rust port options so its auxiliary package can match.
-	printf '%s\n' 'PKG_ORIGIN=opnsense/pkg' >>"$etc/poudriere.d/make.conf"
+	# Keep the OPNsense port options so its auxiliary packages can match.
+	pkg_origin=opnsense/pkg
+	printf '%s\n' "PKG_ORIGIN=$pkg_origin" >>"$etc/poudriere.d/make.conf"
 	package_repository=https://pkg.opnsense.org/FreeBSD:15:amd64/26.7/latest
 	repo_fingerprints=/usr/share/keys/pkg-opnsense
 else
 	ports_checkout freebsd/freebsd-ports "$FREEBSD_PORTS" "$ports"
 	jail_method=http
+	pkg_origin='ports-mgmt/pkg'
 	package_repository=https://pkg.freebsd.org/FreeBSD:15:amd64/quarterly
 	repo_fingerprints=/usr/share/keys/pkg
 fi
@@ -136,10 +140,25 @@ MAKE_ENV+=SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 CONF
 
 cp -R "$overlay/Mk/." "$ports/Mk"
+build_entries=$entries staged_entries=$entries
+if [[ -n $published ]]; then
+	build_entries=$(while IFS= read -r entry; do
+		file=$(jq -r '"packages/\(.id)/\(.name)-\(.version).pkg"' <<<"$entry")
+		[[ -s $published/$file ]] || printf '%s\n' "$entry"
+	done < <(jq -c '.[]' <<<"$entries") | jq -cs .)
+	[[ $build_entries != '[]' ]] || die 'every package is published already'
+	printf 'Building %s.\n' "$(jq -r 'map(.id) | join(", ")' <<<"$build_entries")"
+	# Poudriere compares a published package that a build depends on with its
+	# recipe. Only the Go toolchain is one. Staging the others would need their
+	# upstream releases and ports repositories.
+	staged_entries=$(jq -c --argjson build "$build_entries" '
+		map(select(.id as $id | any($build[]; .id == $id) or (.id | startswith("golang-"))))
+	' <<<"$entries")
+fi
 while IFS= read -r entry; do
 	stage_port "$entry"
-done < <(jq -c '.[]' <<<"$entries")
-jq -r '.[].origin' <<<"$entries" >"$work/origins"
+done < <(jq -c '.[]' <<<"$staged_entries")
+jq -r '.[].origin' <<<"$build_entries" >"$work/origins"
 
 # Include the standard pkg port as a transitive dependency only. The curated
 # output below never contains pkg itself or any other dependency packages.
@@ -193,7 +212,7 @@ if [[ $channel == opnsense ]]; then
 	printf 'Checking for matching signed dependencies from %s\n' "$aux_repository"
 fi
 
-baseline='' baseline_env='' build_entries=$entries
+baseline='' baseline_env=''
 read_build_environment() {
 	local host_release jail_release builder client repository archive
 	host_release=$(freebsd-version -kru) || return 1
@@ -232,20 +251,17 @@ elif [[ ${PKG_REUSE_BASELINE:-false} == true && -f pkg-baseline/baseline-env ]];
 	printf 'Native build inputs differ from the baseline. Building the full channel.\n'
 fi
 
-if [[ $channel == opnsense && -z $baseline ]]; then
-	# The published curl still references an older zstd. Build the Rust runtime
-	# dependencies first so the compiler can pass Poudriere's recursive check.
-	"${bulk[@]}" -B rust-runtime ftp/curl security/openssl
-	# pkg rquery resolves dependency versions within one catalog. Curl and
-	# OpenSSL are in latest, so Poudriere's remote check cannot match aux Rust.
-	# Fetch the signed archive directly so Poudriere can check its manifest.
-	seed_dir="$work/rust-aux"
-	mkdir -p "$seed_dir/repos" "$seed_dir/db"
-	write_signed_repo OPNsense-aux "$aux_repository" "$jail$repo_fingerprints" 0 >"$seed_dir/repos/aux.conf"
-	seed_opnsense_rust "$seed_dir" "$OPNSENSE_RUST_VERSION"
+if builds_rust "$work/origins"; then
+	stage_rust
+	printf '%s\n' "PACKAGE_FETCH_BLACKLIST=\"$published_names rust\"" >>"$etc/poudriere.conf"
 fi
-# Only the final bulk exports packages and source bundles. Clean its entire
-# repository, including the private Rust runtime dependencies from above.
+if [[ -n $published ]]; then
+	# Without a pkg package, Poudriere can't inspect the packages it finds and
+	# deletes them all. It always builds pkg, so this only does that sooner.
+	"${bulk[@]}" -B pkg "$pkg_origin"
+	seed_published "$published"
+fi
+# Only the final bulk exports packages and source bundles.
 "${bulk[@]}" -R -f "$work/origins"
 
 # Use a sibling staging directory so incomplete results cannot be uploaded.
