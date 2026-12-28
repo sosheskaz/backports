@@ -70,9 +70,11 @@ jobs:
         run: |
           if [[ -n $BASE_SHA ]]; then
             # The plan doesn't cover this workflow, which holds the FreeBSD
-            # release to build on. Try a change to it on every package.
+            # release to build on, or the lookup of newer ports. Try a change
+            # to either on every package.
             status=0
-            git diff --quiet "$(git merge-base "$BASE_SHA" HEAD)" HEAD -- .github/workflows/pkg-validate.yml || status=$?
+            git diff --quiet "$(git merge-base "$BASE_SHA" HEAD)" HEAD -- \
+              .github/workflows/pkg-validate.yml scripts/pkg-port-pins.sh || status=$?
             case $status in
               0) ;;
               1) echo "This changes how packages are built. Building all of them."; exit 0 ;;
@@ -96,6 +98,17 @@ jobs:
           if [[ -e pkg-baseline || -L pkg-baseline ]]; then exit 0; fi
           python3 scripts/pkg-baseline.py "$PKG_CHANNEL" pkg-plan.json pkg-baseline "$BASE_SHA"
           if [[ -f pkg-baseline/baseline-env ]]; then printf 'verified=true\n' >>"$GITHUB_OUTPUT"; fi
+      # Renovate updates a package before the pinned ports trees have its
+      # version. The build reads these rows with the repository's own.
+      - name: Find the ports of versions newer than the pinned ports tree
+        if: steps.published.outputs.build != 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PKG_CHANNEL: ${{ matrix.channel }}
+          PKG_PUBLISHED: ${{ steps.published.outputs.reused == 'true' && 'pkg-published' || '' }}
+        run: |
+          rows=$(scripts/pkg-port-pins.sh "$PKG_CHANNEL" pkg-plan.json "$PKG_PUBLISHED")
+          if [[ -n $rows ]]; then printf '%s\n' "$rows" >>packaging/pkg/port-overrides.tsv; fi
       - name: Build in a disposable FreeBSD VM
         if: steps.published.outputs.build != 'false'
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1

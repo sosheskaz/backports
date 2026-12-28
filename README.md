@@ -146,8 +146,17 @@ which must be signed with [Rust's key](packaging/pkg/rust/signing-key.asc).
 For Go release packages such as `swys`, the build takes the version and
 SHA-256 from `packages/*.env` and generates the port's `distinfo` after
 verifying the release archive. Renovate's manifest update supplies the
-same release to APT and pkg. For other packages, update the pinned ports
-recipe and its distinfo in the same PR when the upstream version changes.
+same release to APT and pkg. For most other packages, the recipe comes from the
+pinned ports tree. When that has another version than the manifest,
+`scripts/pkg-port-pins.sh` finds the FreeBSD ports commit that introduced the
+manifest's version, and the build uses the recipe from there. If FreeBSD
+doesn't have the version yet, the check fails and says so: run it again later.
+A row in [`port-overrides.tsv`](packaging/pkg/port-overrides.tsv) selects a
+different recipe for one version, for when that one doesn't build. The recipes
+of `duf`, `go-yq`, `lolcrab` and `zoxide` are in
+[`packaging/pkg/ports`](packaging/pkg/ports): update their version and distinfo
+in the same PR.
+
 The required `build-result` check includes both native package builds and
 signed install rehearsals for changes to the package inputs. It skips them
 when `scripts/pkg-plan-matches.sh` finds the same BSD packages before and
@@ -163,8 +172,8 @@ is never replaced. It downloads the others from their GitHub releases, checks
 them against their signed receipts, and signs and install-tests the complete
 catalog. Poudriere gets the published packages too, and uses one that a build
 depends on, such as this catalog's Go toolchain. A pull request that changes
-`pkg-validate.yml`, which sets the FreeBSD release to build on, builds
-everything. So does **BSD full build**, every week, to show when a package no
+`pkg-validate.yml`, which sets the FreeBSD release to build on, or
+`scripts/pkg-port-pins.sh` builds everything. So does **BSD full build**, every week, to show when a package no
 longer builds before its next version has to. While publishing is disabled, a
 version-only update to `swys` or `healthchecksio-cli` can instead reuse the
 other packages from a successful **BSD CI baseline** run on `main` with the
@@ -320,7 +329,8 @@ It doesn't check the pins below, which don't meet the rule yet:
 
 | Pin | What goes wrong |
 |---|---|
-| Ports commits and versions in [`pkg-build-ports.sh`](scripts/lib/pkg-build-ports.sh) and [`port-overrides.tsv`](packaging/pkg/port-overrides.tsv) | Renovate's pull request for a new upstream version can't build the BSD package until someone finds the matching ports commit. The ports commit also decides which Rust version builds the BSD packages, so one that needs a newer Rust fails to build. |
+| Commits of the base ports trees in [`pkg-build-ports.sh`](scripts/lib/pkg-build-ports.sh) | They decide which Rust version builds the BSD packages, and the versions of their dependencies. A package that needs a newer one fails to build until someone changes them. |
+| Versions and distinfo of `duf`, `go-yq`, `lolcrab` and `zoxide` in [`packaging/pkg/ports`](packaging/pkg/ports) | Renovate's pull request for a new version can't build the BSD package until someone updates its recipe. |
 | BSD revisions in [`packages.tsv`](packaging/pkg/packages.tsv) | A change to shared build inputs needs every published package's revision increased by hand. |
 | `RUST_TOOLCHAIN` and `GO_TOOLCHAIN` in the manifests | A new version that needs a newer compiler fails to build until someone changes it. |
 
