@@ -9,6 +9,7 @@ on:
       - '.github/workflows/pkg-validate.yml'
       - 'packaging/pkg/**'
       - 'scripts/build-pkg.sh'
+      - 'scripts/pkg-port-pins.sh'
       - 'scripts/lib/pkg-build*.sh'
       - 'scripts/plan-pkg.sh'
       - 'scripts/lib/common.sh'

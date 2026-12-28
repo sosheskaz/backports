@@ -78,6 +78,7 @@ def changed_leaves(run, base):
                 "--",
                 "packaging/pkg",
                 "scripts/build-pkg.sh",
+                "scripts/pkg-port-pins.sh",
                 "scripts/plan-pkg.sh",
                 "scripts/lib/common.sh",
                 ":(glob)scripts/lib/pkg-build*.sh",
