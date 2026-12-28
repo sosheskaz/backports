@@ -148,11 +148,19 @@ same release to APT and pkg. For other packages, update the pinned ports
 recipe and its distinfo in the same PR when the upstream version changes.
 The required `build-result` check includes both native package builds and
 signed install rehearsals for changes to the package inputs.
-For a version-only update to `swys` or `healthchecksio-cli`, CI can reuse the
-other packages and source bundles from a successful **BSD CI baseline** run
-on `main`. The run must match the build inputs, native SDK, and dependency
-catalogs. CI still signs and install-tests the complete catalog. Dispatch
-**BSD CI baseline** on `main` to refresh an expired or stale baseline.
+
+CI builds only the versions that aren't published yet, since a published one
+is never replaced. It downloads the others from their GitHub releases, checks
+them against their signed receipts, and signs and install-tests the complete
+catalog. Go packages build with the Go toolchain in this catalog, so that is
+built again with them. A pull request that changes `pkg-validate.yml`, which
+sets the FreeBSD release to build on, builds everything. So does **BSD full
+build**, every week, to show when a package no longer builds before its next
+version has to. While publishing is disabled, a version-only update to `swys`
+or `healthchecksio-cli` can instead reuse the other packages from a successful
+**BSD CI baseline** run on `main` with the same build inputs, native SDK and
+dependency catalogs.
+
 Increment the BSD revision when the inputs recorded for a published
 version change. This includes shared build recipes, which can affect multiple
 packages. When publishing is enabled, CI checks the signed GitHub release

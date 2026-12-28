@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -378,6 +379,99 @@ def main():
         assert json.loads(state.read_text()) == published and not rejected.exists()
         configured["channels"][1]["packages"][0]["input_digest"] = original_digest
         plan.write_text(json.dumps(configured))
+
+        # A build fetches what is published, in the layout the publisher stages,
+        # and has nothing left to do.
+        reused, rest = work / "reused", work / "rest.json"
+        for channel in CHANNELS:
+            target = reused / channel
+            reused.mkdir(exist_ok=True)
+            publisher(["--reuse", channel, plan, target, rest], read_only)
+            assert not rest.exists()
+        assert (
+            reused / "freebsd/sources/swys/corresponding.tar.gz"
+        ).read_bytes() == source_bytes
+        staged = work / "staged-from-releases"
+        invoke(plan, reused, staged, read_only, dry_run=True)
+        for channel, tag in (("freebsd", TAG), ("opnsense", OTHER_TAG)):
+            path = Path(CHANNELS[channel]) / "All" / tag / "swys.pkg"
+            assert (staged / path).read_bytes() == (preview / path).read_bytes()
+
+        # A new version is built, with the Go toolchain that it needs. The
+        # other packages, and the toolchain itself, stay as published.
+        def with_packages(*versions):
+            changed = json.loads(plan.read_text())
+            changed["channels"][0]["packages"] = [
+                changed["channels"][0]["packages"][0]
+                | {
+                    "id": name,
+                    "name": name,
+                    "version": version,
+                    "release_tag": f"pkg-freebsd-amd64-{name}-{version}",
+                }
+                for name, version in versions
+            ]
+            file = work / "changed-plan.json"
+            file.write_text(json.dumps(changed))
+            return file
+
+        def planned(versions, state_env=read_only):
+            target = work / "partly-reused"
+            publisher(
+                ["--reuse", "freebsd", with_packages(*versions), target, rest],
+                state_env,
+            )
+            [channel] = json.loads(rest.read_text())["channels"]
+            assert channel["id"] == "freebsd"
+            rest.unlink()
+            found = {path.name for path in target.glob("packages/*/*")}
+            shutil.rmtree(target)
+            return [package["id"] for package in channel["packages"]], found
+
+        assert planned([("swys", "0.5.1"), ("htop", "3.5.3")]) == (
+            ["htop"],
+            {"swys-0.5.1.pkg"},
+        )
+        toolchain = json.loads(json.dumps(published))
+        [existing] = [r for r in toolchain if r["tag_name"] == TAG]
+        assert planned([("golang-1.27", "1.27.5"), ("swys", "0.6.0")]) == (
+            ["golang-1.27", "swys"],
+            set(),
+        )
+
+        # An unfinished upload is not published, so its package is built.
+        existing["draft"] = True
+        state.write_text(json.dumps(toolchain))
+        assert planned([("swys", "0.5.1")]) == (["swys"], set())
+        state.write_text(json.dumps(published))
+
+        # What is published but can't be trusted, or was made from other inputs,
+        # stops the build. Building it again would only hide that.
+        def refuses(plan_file, reason, **changes):
+            target = work / "refused"
+            result = publisher(
+                ["--reuse", "opnsense", plan_file, target, rest],
+                read_only | changes,
+                success=False,
+            )
+            assert reason in result.stderr, result.stderr
+            assert not target.exists() and not rest.exists()
+
+        refuses(plan, "signing key", PKG_SIGNING_SHA256="0" * 64)
+        configured["channels"][1]["packages"][0]["input_digest"] = "c" * 64
+        other_inputs = work / "other-inputs.json"
+        other_inputs.write_text(json.dumps(configured))
+        configured["channels"][1]["packages"][0]["input_digest"] = original_digest
+        refuses(other_inputs, "bump the BSD packaging revision")
+        modified = json.loads(json.dumps(published))
+        replace_fixture_bytes(
+            release_asset(modified, OTHER_TAG, "swys.pkg"),
+            b"new payload",
+            report_digest=False,
+        )
+        state.write_text(json.dumps(modified))
+        refuses(plan, "failed digest or size verification")
+        state.write_text(json.dumps(published))
 
         # The HTTP payload itself must match, even with authentic API metadata.
         modified = json.loads(state.read_text())
