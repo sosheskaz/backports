@@ -225,6 +225,11 @@ def fetch(url, file, *, limit):
             "10",
             "--max-time",
             "360",
+            "--retry",
+            "4",
+            "--retry-connrefused",
+            "--retry-max-time",
+            "360",
             "--max-filesize",
             str(limit),
             "--output",
@@ -236,7 +241,7 @@ def fetch(url, file, *, limit):
         check=True,
         text=True,
         stdout=subprocess.PIPE,
-        timeout=365,
+        timeout=750,
     ).stdout
 
 
@@ -481,8 +486,10 @@ def reject_orphan_tags(tags, releases):
 
 
 def check_plan(plan, fingerprint, work):
+    """Return the published releases and their assets, all verified."""
     releases = find_releases(plan, include_drafts=False)
     reject_orphan_tags(plan, releases)
+    published = {}
     for tag, release in releases.items():
         assets = release_assets(release, tag)
         if RECEIPT not in assets:
@@ -491,6 +498,47 @@ def check_plan(plan, fingerprint, work):
             release, tag, assets[RECEIPT], plan[tag], fingerprint, work
         )
         verify_assets(release, tag, assets, expected, complete=True)
+        published[tag] = release, assets
+    return published
+
+
+def reuse(channel, document, plan, output, build_plan, fingerprint, work):
+    """Fetch a channel's published packages and plan a build of the others.
+
+    Publishing keeps a published package's bytes whatever a new build makes, so
+    building it again only delays the ones that changed.
+    """
+    plan = {tag: package for tag, package in plan.items() if package.channel == channel}
+    published = check_plan(plan, fingerprint, work)
+    for tag, (release, assets) in published.items():
+        package = plan[tag]
+        for name, asset in assets.items():
+            if name == RECEIPT:
+                continue
+            if name == package.asset_name:
+                file = output / "packages" / package.id / package.filename
+            else:
+                source = name.removeprefix("source-")
+                file = output / "sources" / package.id / source
+            file.parent.mkdir(parents=True, exist_ok=True)
+            download_asset(release, tag, asset, file)
+    missing = {package.id for tag, package in plan.items() if tag not in published}
+    print(f"{channel}: reusing {len(published)} published packages.")
+    if not missing:
+        print("Nothing to build.")
+        return
+    print(f"Building {', '.join(sorted(missing))}.")
+    # The builder prepares only the ports in its plan. Go packages must find our
+    # toolchain there, as in a full build, and not the distribution's. The plan
+    # doesn't say which ones those are (duf comes from Debian), and a wrong guess
+    # would be published for good, so spend the few minutes every time.
+    [entry] = [entry for entry in document["channels"] if entry["id"] == channel]
+    packages = [
+        package
+        for package in entry["packages"]
+        if package["id"] in missing or package["id"].startswith("golang-")
+    ]
+    build_plan.write_text(json.dumps({"channels": [entry | {"packages": packages}]}))
 
 
 def create_draft(tag, commit):
@@ -623,11 +671,19 @@ def main():
         action="store_true",
         help="verify that already published releases match the planned inputs",
     )
+    mode.add_argument(
+        "--reuse",
+        choices=CHANNELS,
+        metavar="CHANNEL",
+        help="fetch the channel's published packages into ARTIFACTS, and write a "
+        "plan to build the others to SITE unless there are none",
+    )
     parser.add_argument("plan", type=Path)
     parser.add_argument("artifacts", type=Path, nargs="?")
     parser.add_argument("site", type=Path, nargs="?")
     args = parser.parse_args()
-    plan = read_plan(json.loads(args.plan.read_bytes()))
+    document = json.loads(args.plan.read_bytes())
+    plan = read_plan(document)
     if not args.dry_run:
         fingerprint = os.environ.get("PKG_SIGNING_SHA256", "")
         if not os.environ.get("GH_TOKEN") or not DIGEST.fullmatch(fingerprint):
@@ -644,6 +700,16 @@ def main():
         parser.error("artifacts and site paths are required to stage a catalog")
     if args.site.exists() or args.site.is_symlink():
         raise ValueError(f"site staging path already exists: {args.site}")
+    if args.reuse:
+        with tempfile.TemporaryDirectory(
+            prefix="pkg-reuse-", dir=args.artifacts.parent
+        ) as directory:
+            work = Path(directory)
+            output = work / "published"
+            output.mkdir()
+            reuse(args.reuse, document, plan, output, args.site, fingerprint, work)
+            output.rename(args.artifacts)
+        return
     if not args.dry_run:
         if os.environ.get("GITHUB_REPOSITORY") != REPOSITORY:
             raise ValueError(f"production publication is restricted to {REPOSITORY}")

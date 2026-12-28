@@ -6,6 +6,10 @@ on:
       record-baseline:
         type: boolean
         default: false
+      full:
+        description: Build every package, also those already published
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -51,10 +55,38 @@ jobs:
           persist-credentials: false
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - name: Resolve BSD package versions
-        run: scripts/plan-pkg.sh > pkg-plan.json
+        run: |
+          scripts/plan-pkg.sh > pkg-plan.json
+          cp pkg-plan.json pkg-build-plan.json
+      # A published version is never replaced, so only the others need a build.
+      - name: Fetch the packages that are already published
+        id: published
+        if: >-
+          !inputs.full && !inputs.record-baseline &&
+          github.repository == 'sosheskaz/ubuntu-backports' && vars.PKG_PUBLISH_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PKG_SIGNING_SHA256: ${{ vars.PKG_SIGNING_SHA256 }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PKG_CHANNEL: ${{ matrix.channel }}
+        run: |
+          if [[ -n $BASE_SHA ]]; then
+            # The plan doesn't cover this workflow, which holds the FreeBSD
+            # release to build on. Try a change to it on every package.
+            status=0
+            git diff --quiet "$(git merge-base "$BASE_SHA" HEAD)" HEAD -- .github/workflows/pkg-validate.yml || status=$?
+            case $status in
+              0) ;;
+              1) echo "This changes how packages are built. Building all of them."; exit 0 ;;
+              *) exit "$status" ;;
+            esac
+          fi
+          rm pkg-build-plan.json
+          python3 scripts/publish-pkg.py --reuse "$PKG_CHANNEL" pkg-plan.json "$RUNNER_TEMP/pkg-published" pkg-build-plan.json
+          if [[ ! -e pkg-build-plan.json ]]; then echo "build=false" >>"$GITHUB_OUTPUT"; fi
       - name: Look up a successful main-branch baseline
         id: baseline
-        if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.repository == 'sosheskaz/ubuntu-backports'
+        if: vars.PKG_PUBLISH_ENABLED != 'true' && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.repository == 'sosheskaz/ubuntu-backports'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -65,6 +97,7 @@ jobs:
           python3 scripts/pkg-baseline.py "$PKG_CHANNEL" pkg-plan.json pkg-baseline "$BASE_SHA"
           if [[ -f pkg-baseline/baseline-env ]]; then printf 'verified=true\n' >>"$GITHUB_OUTPUT"; fi
       - name: Build in a disposable FreeBSD VM
+        if: steps.published.outputs.build != 'false'
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         env:
           PKG_CHANNEL: ${{ matrix.channel }}
@@ -77,7 +110,15 @@ jobs:
           cpu: '4'
           envs: PKG_CHANNEL PKG_RECORD_BASELINE PKG_REUSE_BASELINE
           prepare: pkg install -y bash curl git jq poudriere
-          run: bash scripts/build-pkg.sh "$PKG_CHANNEL" pkg-plan.json pkg-artifact
+          run: bash scripts/build-pkg.sh "$PKG_CHANNEL" pkg-build-plan.json pkg-artifact
+      # Over the built ones: a Go toolchain built again for the others is not the
+      # published one.
+      - name: Add the published packages
+        run: |
+          if [[ -d $RUNNER_TEMP/pkg-published ]]; then
+            mkdir -p pkg-artifact
+            cp -R "$RUNNER_TEMP/pkg-published/." pkg-artifact/
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pkg-build-${{ matrix.channel }}
