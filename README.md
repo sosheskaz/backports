@@ -283,6 +283,33 @@ package Debian or Ubuntu might ship (`-1`) sorts above it. Launchpad accepts
 each version once per PPA across all series, so the series is part of it;
 that also makes a later series' build an upgrade over an earlier one's.
 
+## Every version updates itself
+
+This applies to every package, on APT and pkg alike. A version, commit, digest
+or date that a build depends on must do one of these:
+
+- **Be updated by Renovate**, in the same pull request as everything that has
+  to change with it, so that merging that pull request is the only manual step.
+- **Be worked out by the build** from a value that Renovate updates.
+
+A pin that someone has to remember to change is not acceptable, even as a
+workaround: it works until upstream moves on, and then breaks builds that have
+nothing to do with it. A build must also keep working after upstream replaces
+the version it pins. Don't add a package, or a key to its manifest, that can't
+meet this.
+
+`mise run test:renovate` checks that Renovate tracks each manifest's version.
+It doesn't check the pins below, which don't meet the rule yet:
+
+| Pin | What goes wrong |
+|---|---|
+| Ports commits and versions in [`pkg-build-ports.sh`](scripts/lib/pkg-build-ports.sh) and [`port-overrides.tsv`](packaging/pkg/port-overrides.tsv) | Renovate's pull request for a new upstream version can't build the BSD package until someone finds the matching ports commit. An old FreeBSD ports commit also makes the build compile Rust from source, for hours, once FreeBSD stops offering the matching package. |
+| BSD revisions in [`packages.tsv`](packaging/pkg/packages.tsv) | A change to shared build inputs needs every published package's revision increased by hand. |
+| `RUST_TOOLCHAIN` and `GO_TOOLCHAIN` in the manifests | A new version that needs a newer compiler fails to build until someone changes it. |
+
+Decisions are not pins: `SERIES`, and a `PPA_REVISION` or `REVISION` increased
+to publish a packaging fix, are meant to be changed by a person.
+
 ## Adding a Debian backport
 
 Add one file, `packages/<name>.env`:
