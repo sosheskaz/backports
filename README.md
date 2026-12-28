@@ -140,7 +140,9 @@ the catalog with `pkg update -f -r Sosheskaz` before retrying the install.
 `scripts/plan-pkg.sh` derives both catalogs from the existing package
 manifests and the BSD roster. Ports and distfiles are pinned. Poudriere can
 reuse matching dependencies from each distribution's signed package catalog.
-OPNsense also uses its signed auxiliary catalog for build tools such as Rust.
+Rust packages are compiled with Rust's official FreeBSD binaries, in the version
+that the ports tree uses. The build checks them against the release manifest,
+which must be signed with [Rust's key](packaging/pkg/rust/signing-key.asc).
 For Go release packages such as `swys`, the build takes the version and
 SHA-256 from `packages/*.env` and generates the port's `distinfo` after
 verifying the release archive. Renovate's manifest update supplies the
@@ -152,14 +154,14 @@ signed install rehearsals for changes to the package inputs.
 CI builds only the versions that aren't published yet, since a published one
 is never replaced. It downloads the others from their GitHub releases, checks
 them against their signed receipts, and signs and install-tests the complete
-catalog. Go packages build with the Go toolchain in this catalog, so that is
-built again with them. A pull request that changes `pkg-validate.yml`, which
-sets the FreeBSD release to build on, builds everything. So does **BSD full
-build**, every week, to show when a package no longer builds before its next
-version has to. While publishing is disabled, a version-only update to `swys`
-or `healthchecksio-cli` can instead reuse the other packages from a successful
-**BSD CI baseline** run on `main` with the same build inputs, native SDK and
-dependency catalogs.
+catalog. Poudriere gets the published packages too, and uses one that a build
+depends on, such as this catalog's Go toolchain. A pull request that changes
+`pkg-validate.yml`, which sets the FreeBSD release to build on, builds
+everything. So does **BSD full build**, every week, to show when a package no
+longer builds before its next version has to. While publishing is disabled, a
+version-only update to `swys` or `healthchecksio-cli` can instead reuse the
+other packages from a successful **BSD CI baseline** run on `main` with the
+same build inputs, native SDK and dependency catalogs.
 
 Increment the BSD revision when the inputs recorded for a published
 version change. This includes shared build recipes, which can affect multiple
@@ -311,7 +313,7 @@ It doesn't check the pins below, which don't meet the rule yet:
 
 | Pin | What goes wrong |
 |---|---|
-| Ports commits and versions in [`pkg-build-ports.sh`](scripts/lib/pkg-build-ports.sh) and [`port-overrides.tsv`](packaging/pkg/port-overrides.tsv) | Renovate's pull request for a new upstream version can't build the BSD package until someone finds the matching ports commit. An old FreeBSD ports commit also makes the build compile Rust from source, for hours, once FreeBSD stops offering the matching package. |
+| Ports commits and versions in [`pkg-build-ports.sh`](scripts/lib/pkg-build-ports.sh) and [`port-overrides.tsv`](packaging/pkg/port-overrides.tsv) | Renovate's pull request for a new upstream version can't build the BSD package until someone finds the matching ports commit. The ports commit also decides which Rust version builds the BSD packages, so one that needs a newer Rust fails to build. |
 | BSD revisions in [`packages.tsv`](packaging/pkg/packages.tsv) | A change to shared build inputs needs every published package's revision increased by hand. |
 | `RUST_TOOLCHAIN` and `GO_TOOLCHAIN` in the manifests | A new version that needs a newer compiler fails to build until someone changes it. |
 

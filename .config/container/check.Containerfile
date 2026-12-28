@@ -5,10 +5,11 @@ FROM docker.io/jdxcode/mise:2026.12.14@sha256:68ceb7211167d149314203a33d18f00408
 
 FROM docker.io/library/ubuntu:resolute
 # git: lint:shell lists files with it and the planner tests make scratch
-# repositories. xz-utils: the vendoring tests build .tar.xz files. No curl, so
+# repositories. gnupg: tests/pkg-rust_test.sh signs a release manifest.
+# xz-utils: the vendoring tests build .tar.xz files. No curl, so
 # a test that reaches past its fake curl to the network fails.
 RUN apt-get update \
-	&& DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git jq xz-utils \
+	&& DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git gnupg jq xz-utils \
 	&& rm -rf /var/lib/apt/lists/*
 COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
 ENV MISE_TRUSTED_CONFIG_PATHS=/tools:/work \

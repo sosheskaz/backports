@@ -502,8 +502,8 @@ def check_plan(plan, fingerprint, work):
     return published
 
 
-def reuse(channel, document, plan, output, build_plan, fingerprint, work):
-    """Fetch a channel's published packages and plan a build of the others.
+def reuse(channel, plan, output, fingerprint, work):
+    """Fetch a channel's published packages, so that only the others are built.
 
     Publishing keeps a published package's bytes whatever a new build makes, so
     building it again only delays the ones that changed.
@@ -522,23 +522,11 @@ def reuse(channel, document, plan, output, build_plan, fingerprint, work):
                 file = output / "sources" / package.id / source
             file.parent.mkdir(parents=True, exist_ok=True)
             download_asset(release, tag, asset, file)
-    missing = {package.id for tag, package in plan.items() if tag not in published}
+    missing = sorted(
+        package.id for tag, package in plan.items() if tag not in published
+    )
     print(f"{channel}: reusing {len(published)} published packages.")
-    if not missing:
-        print("Nothing to build.")
-        return
-    print(f"Building {', '.join(sorted(missing))}.")
-    # The builder prepares only the ports in its plan. Go packages must find our
-    # toolchain there, as in a full build, and not the distribution's. The plan
-    # doesn't say which ones those are (duf comes from Debian), and a wrong guess
-    # would be published for good, so spend the few minutes every time.
-    [entry] = [entry for entry in document["channels"] if entry["id"] == channel]
-    packages = [
-        package
-        for package in entry["packages"]
-        if package["id"] in missing or package["id"].startswith("golang-")
-    ]
-    build_plan.write_text(json.dumps({"channels": [entry | {"packages": packages}]}))
+    print(f"To build: {', '.join(missing) or 'nothing'}.")
 
 
 def create_draft(tag, commit):
@@ -675,15 +663,13 @@ def main():
         "--reuse",
         choices=CHANNELS,
         metavar="CHANNEL",
-        help="fetch the channel's published packages into ARTIFACTS, and write a "
-        "plan to build the others to SITE unless there are none",
+        help="fetch the channel's published packages into ARTIFACTS",
     )
     parser.add_argument("plan", type=Path)
     parser.add_argument("artifacts", type=Path, nargs="?")
     parser.add_argument("site", type=Path, nargs="?")
     args = parser.parse_args()
-    document = json.loads(args.plan.read_bytes())
-    plan = read_plan(document)
+    plan = read_plan(json.loads(args.plan.read_bytes()))
     if not args.dry_run:
         fingerprint = os.environ.get("PKG_SIGNING_SHA256", "")
         if not os.environ.get("GH_TOKEN") or not DIGEST.fullmatch(fingerprint):
@@ -696,20 +682,22 @@ def main():
         with tempfile.TemporaryDirectory(prefix="pkg-check-") as directory:
             check_plan(plan, fingerprint, directory)
         return
-    if args.artifacts is None or args.site is None:
-        parser.error("artifacts and site paths are required to stage a catalog")
-    if args.site.exists() or args.site.is_symlink():
-        raise ValueError(f"site staging path already exists: {args.site}")
     if args.reuse:
+        if args.artifacts is None or args.site:
+            parser.error("--reuse takes only the plan and artifacts paths")
         with tempfile.TemporaryDirectory(
             prefix="pkg-reuse-", dir=args.artifacts.parent
         ) as directory:
             work = Path(directory)
             output = work / "published"
             output.mkdir()
-            reuse(args.reuse, document, plan, output, args.site, fingerprint, work)
+            reuse(args.reuse, plan, output, fingerprint, work)
             output.rename(args.artifacts)
         return
+    if args.artifacts is None or args.site is None:
+        parser.error("artifacts and site paths are required to stage a catalog")
+    if args.site.exists() or args.site.is_symlink():
+        raise ValueError(f"site staging path already exists: {args.site}")
     if not args.dry_run:
         if os.environ.get("GITHUB_REPOSITORY") != REPOSITORY:
             raise ValueError(f"production publication is restricted to {REPOSITORY}")
