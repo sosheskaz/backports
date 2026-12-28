@@ -141,9 +141,7 @@ test_manifest_errors() {
 	assert_fails "are for SOURCE=debian-backport" load fzf
 	# REVISION, not PPA_REVISION, republishes a go-upstream package.
 	write_upstream_manifest fzf v0.75.0 "$commit" $'\nPPA_REVISION=2'
-	assert_fails "PPA_REVISION and DEBIAN_SNAPSHOT are for SOURCE=debian-backport" load fzf
-	write_upstream_manifest fzf v0.75.0 "$commit" $'\nDEBIAN_SNAPSHOT=20261211T000000Z'
-	assert_fails "PPA_REVISION and DEBIAN_SNAPSHOT are for SOURCE=debian-backport" load fzf
+	assert_fails "PPA_REVISION is for SOURCE=debian-backport" load fzf
 
 	# Renovate's matcher needs the commit right after the tag, unquoted.
 	printf '%s\n' '# renovate: datasource=github-releases depName=junegunn/fzf' 'UPSTREAM_TAG=v0.75.0' \

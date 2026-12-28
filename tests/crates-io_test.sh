@@ -126,7 +126,7 @@ test_manifest_errors() {
 	write_crate_manifest lolcrab 0.4.1 $'\nDEBIAN_VERSION=0.4.1-1'
 	assert_fails "are for SOURCE=debian-backport" load lolcrab
 	write_crate_manifest lolcrab 0.4.1 $'\nPPA_REVISION=2'
-	assert_fails "PPA_REVISION and DEBIAN_SNAPSHOT are for SOURCE=debian-backport" load lolcrab
+	assert_fails "PPA_REVISION is for SOURCE=debian-backport" load lolcrab
 	write_crate_manifest lolcrab 0.4.1 $'\nUPSTREAM_TAG=v0.4.1'
 	assert_fails "UPSTREAM_TAG and SOURCE_SHA256 are for SOURCE=go-release or go-upstream" load lolcrab
 	write_crate_manifest lolcrab 0.4.1 $'\nGO_TOOLCHAIN=1.26'
