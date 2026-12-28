@@ -131,13 +131,35 @@ ppa_dependencies() {
 	esac
 }
 
+# debian_first_seen SOURCE VERSION -> when snapshot.debian.org first saw that
+# source package in Debian's archive, as the timestamp in its archive URLs.
+debian_first_seen() {
+	local url answer seen
+	url="https://snapshot.debian.org/mr/package/$1/$(jq -rn --arg v "$2" '$v | @uri')/srcfiles?fileinfo=1"
+	answer=$(mktemp)
+	# To a file, which each attempt starts afresh. A pipe would keep the part
+	# of an answer that came before the connection broke.
+	retry curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+		--connect-timeout 10 --max-time 60 --output "$answer" "$url" || {
+		rm -f -- "$answer"
+		die "could not look up Debian's $1 $2. See $url"
+	}
+	# Other archives, such as debian-debug and debian-security, have URLs of their own.
+	seen=$(jq -er '[.fileinfo[][] | select(.archive_name == "debian" and (.name | endswith(".dsc"))) | .first_seen] | min' \
+		"$answer") || seen=
+	rm -f -- "$answer"
+	[[ $seen =~ ^[0-9]{8}T[0-9]{6}Z$ ]] ||
+		die "snapshot.debian.org does not know when Debian got $1 $2. See $url"
+	printf '%s\n' "$seen"
+}
+
 # manifest_load PATH
 # Sets, for every manifest: MANIFEST_PACKAGE (the file's name),
 # MANIFEST_SOURCE, MANIFEST_PPA, the array MANIFEST_SERIES,
 # MANIFEST_SOURCE_PACKAGE, MANIFEST_DEP_NAME (what Renovate tracks) and
 # MANIFEST_UPSTREAM_VERSION;
 # for SOURCE=debian-backport also MANIFEST_SUITE, MANIFEST_DEBIAN_VERSION,
-# MANIFEST_DEBIAN_SNAPSHOT, MANIFEST_RUST_VENDOR (0 or 1; 0 for go-release and go-upstream) and
+# MANIFEST_RUST_VENDOR (0 or 1; 0 for go-release and go-upstream) and
 # MANIFEST_RUST_TOOLCHAIN (empty for the series' default rustc),
 # MANIFEST_RUST_VENDOR_BUILD_DEPENDS (space-separated package names, usually
 # empty) and MANIFEST_PPA_SUFFIX;
@@ -164,7 +186,7 @@ manifest_load() {
 	MANIFEST_PACKAGE=$(basename "$path" .env)
 	[[ $MANIFEST_PACKAGE =~ $PACKAGE_NAME_RE ]] || die "$path: invalid package name '$MANIFEST_PACKAGE'"
 	MANIFEST_SUITE='' MANIFEST_DEP_NAME='' MANIFEST_DEBIAN_VERSION=''
-	MANIFEST_DEBIAN_SNAPSHOT='' MANIFEST_TRIXIE_REVISION=1
+	MANIFEST_TRIXIE_REVISION=1
 	MANIFEST_SOURCE='' MANIFEST_SOURCE_PACKAGE='' MANIFEST_SERIES=() MANIFEST_PPA=''
 	MANIFEST_UPSTREAM_TAG='' MANIFEST_RELEASE_VERSION='' MANIFEST_SOURCE_SHA256=''
 	MANIFEST_REVISION='' MANIFEST_UPSTREAM_VERSION='' MANIFEST_PPA_SUFFIX=''
@@ -215,7 +237,6 @@ manifest_load() {
 		esac
 		case $key in
 		DEBIAN_VERSION) MANIFEST_DEBIAN_VERSION=$value ;;
-		DEBIAN_SNAPSHOT) MANIFEST_DEBIAN_SNAPSHOT=$value ;;
 		TRIXIE_REVISION)
 			[[ $value =~ ^[1-9][0-9]*$ ]] || die "$path: TRIXIE_REVISION must be a positive integer without leading zeroes"
 			MANIFEST_TRIXIE_REVISION=$value
@@ -247,8 +268,6 @@ manifest_load() {
 		[[ $MANIFEST_SUITE =~ $SUITE_RE ]] || die "$path: invalid suite '$MANIFEST_SUITE'"
 		[[ $MANIFEST_DEP_NAME =~ $PACKAGE_NAME_RE ]] || die "$path: invalid depName '$MANIFEST_DEP_NAME'"
 		[[ $MANIFEST_DEBIAN_VERSION =~ $DEBIAN_VERSION_RE ]] || die "$path: invalid DEBIAN_VERSION '$MANIFEST_DEBIAN_VERSION'"
-		[[ -z $MANIFEST_DEBIAN_SNAPSHOT || $MANIFEST_DEBIAN_SNAPSHOT =~ ^[0-9]{8}T[0-9]{6}Z$ ]] ||
-			die "$path: DEBIAN_SNAPSHOT must be a UTC timestamp (YYYYMMDDTHHMMSSZ)"
 		[[ -z $MANIFEST_UPSTREAM_TAG$MANIFEST_SOURCE_SHA256 ]] ||
 			die "$path: UPSTREAM_TAG and SOURCE_SHA256 are for SOURCE=go-release or go-upstream"
 		[[ -z $revision ]] || die "$path: REVISION is not for SOURCE=debian-backport; PPA_REVISION republishes one"
@@ -274,8 +293,7 @@ manifest_load() {
 		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE$rust_vendor ]] ||
 			die "$path: DEBIAN_VERSION, SOURCE_PACKAGE and RUST_VENDOR are for SOURCE=debian-backport"
 		[[ -z $MANIFEST_RUST_TOOLCHAIN ]] || die "$path: RUST_TOOLCHAIN is for SOURCE=debian-backport or crates-io"
-		[[ -z $ppa_revision$MANIFEST_DEBIAN_SNAPSHOT ]] ||
-			die "$path: PPA_REVISION and DEBIAN_SNAPSHOT are for SOURCE=debian-backport"
+		[[ -z $ppa_revision ]] || die "$path: PPA_REVISION is for SOURCE=debian-backport"
 		MANIFEST_REVISION=${revision:-1}
 		[[ $MANIFEST_REVISION =~ ^[1-9][0-9]*$ ]] || die "$path: invalid REVISION '$MANIFEST_REVISION'"
 		MANIFEST_SOURCE_PACKAGE=$MANIFEST_PACKAGE
@@ -296,8 +314,7 @@ manifest_load() {
 		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE$rust_vendor ]] ||
 			die "$path: DEBIAN_VERSION, SOURCE_PACKAGE and RUST_VENDOR are for SOURCE=debian-backport"
 		[[ -z $MANIFEST_RUST_TOOLCHAIN ]] || die "$path: RUST_TOOLCHAIN is for SOURCE=debian-backport or crates-io"
-		[[ -z $ppa_revision$MANIFEST_DEBIAN_SNAPSHOT ]] ||
-			die "$path: PPA_REVISION and DEBIAN_SNAPSHOT are for SOURCE=debian-backport"
+		[[ -z $ppa_revision ]] || die "$path: PPA_REVISION is for SOURCE=debian-backport"
 		MANIFEST_REVISION=${revision:-1}
 		[[ $MANIFEST_REVISION =~ ^[1-9][0-9]*$ ]] || die "$path: invalid REVISION '$MANIFEST_REVISION'"
 		MANIFEST_SOURCE_PACKAGE=$MANIFEST_PACKAGE
@@ -317,8 +334,7 @@ manifest_load() {
 		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE ]] ||
 			die "$path: DEBIAN_VERSION and SOURCE_PACKAGE are for SOURCE=debian-backport"
 		[[ -z $rust_vendor ]] || die "$path: RUST_VENDOR is for SOURCE=debian-backport; SOURCE=crates-io always vendors"
-		[[ -z $ppa_revision$MANIFEST_DEBIAN_SNAPSHOT ]] ||
-			die "$path: PPA_REVISION and DEBIAN_SNAPSHOT are for SOURCE=debian-backport"
+		[[ -z $ppa_revision ]] || die "$path: PPA_REVISION is for SOURCE=debian-backport"
 		[[ -z $MANIFEST_UPSTREAM_TAG$MANIFEST_SOURCE_SHA256 ]] ||
 			die "$path: UPSTREAM_TAG and SOURCE_SHA256 are for SOURCE=go-release or go-upstream"
 		[[ -z $MANIFEST_RUST_TOOLCHAIN ]] || rust_toolchain_check "$path"

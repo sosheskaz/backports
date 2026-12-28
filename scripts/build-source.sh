@@ -61,30 +61,40 @@ write_debian_source() {
 	cat >"$debian_source" <<SOURCES
 Types: deb-src
 URIs: $1
-Suites: $suite
+Suites: $2
 Components: main
 Signed-By: $keyring
 SOURCES
 	if [[ $1 == https://snapshot.debian.org/* ]]; then
-		# This timestamp is pinned explicitly. Its signed metadata will age out
-		# without ceasing to describe the requested historical source.
+		# Its signed metadata has aged out without ceasing to describe the
+		# requested historical source.
 		printf 'Check-Valid-Until: no\n' >>"$debian_source"
 	fi
 }
-write_debian_source https://deb.debian.org/debian
+write_debian_source https://deb.debian.org/debian "$suite"
 apt_update
 add_ppa_dependency_sources "$MANIFEST_PPA" "$series"
 
 source_versions() { apt-cache showsrc --only-source "$src" | sed -n 's/^Version: //p'; }
 available=$(source_versions)
-if ! grep -Fxq -- "$ver" <<<"$available" && [[ -n $MANIFEST_DEBIAN_SNAPSHOT ]]; then
-	log "Debian $suite no longer has $src $ver; checking snapshot $MANIFEST_DEBIAN_SNAPSHOT"
-	write_debian_source "https://snapshot.debian.org/archive/debian/$MANIFEST_DEBIAN_SNAPSHOT/"
-	apt_update
-	available=$(source_versions)
+if ! grep -Fxq -- "$ver" <<<"$available"; then
+	# Debian keeps only the newest version, so a pin outlives its source as soon
+	# as Debian moves on. Most versions enter Debian through sid, and reach
+	# $suite days later or never. Others, such as backports, enter it directly,
+	# or wait in its proposed-updates first.
+	entered_through=(sid "$suite")
+	[[ $suite == sid || $suite == *-* ]] || entered_through+=("$suite-proposed-updates")
+	snapshot=$(debian_first_seen "$src" "$ver")
+	log "Debian $suite has $src $(paste -sd, - <<<"$available"), not $ver; looking in Debian as of $snapshot"
+	for entered in "${entered_through[@]}"; do
+		write_debian_source "https://snapshot.debian.org/archive/debian/$snapshot/" "$entered"
+		apt_update
+		available=$(source_versions)
+		if grep -Fxq -- "$ver" <<<"$available"; then break; fi
+	done
 fi
 grep -Fxq -- "$ver" <<<"$available" ||
-	die "Debian $suite does not have $src $ver (available: $(paste -sd, - <<<"$available")). Update DEBIAN_VERSION or choose a Debian snapshot containing the source."
+	die "Debian does not have $src $ver, now or as of ${snapshot-} (available then: $(paste -sd, - <<<"$available")). Update DEBIAN_VERSION."
 
 work=$(mktemp -d)
 chmod 755 "$work" # lets apt's sandbox user write the downloads
