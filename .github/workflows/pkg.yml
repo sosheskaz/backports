@@ -4,7 +4,7 @@ on:
   # Everything that decides what the feeds hold or how they are published. A
   # push that changes none of it would rebuild, for hours, what is already
   # published. Must cover everything pkg-plan-matches.sh compares: a run that
-  # finds it changed on main fails, and only the newer push's run can publish.
+  # finds it changed on main leaves publishing to the newer push's run.
   push:
     branches: [main]
     paths:
@@ -17,6 +17,7 @@ on:
       - 'scripts/*-pkg-*.sh'
       - 'scripts/pkg-*'
       - 'scripts/publish-pkg.py'
+      - 'scripts/newer-run-publishes.sh'
       - 'scripts/lib/common.sh'
       - 'scripts/lib/pkg-*.sh'
       - 'tests/pkg-native-examples.sh' # verify-pkg-site.sh runs it
@@ -50,6 +51,8 @@ jobs:
     permissions:
       contents: write
       actions: read
+    outputs:
+      current: ${{ steps.main.outputs.current }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,18 +62,21 @@ jobs:
           pattern: pkg-build-*
           path: pkg-artifacts
       # The build takes long enough for main to move on. Only a commit that
-      # changes the packages makes these ones stale. Checked last, because a
-      # published version can't be replaced.
+      # changes the packages makes these ones stale. Its run publishes them
+      # all, so this one then skips the rest. Checked last, because a published
+      # version can't be replaced.
       - name: Check that main still plans these packages
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           . scripts/lib/common.sh
           retry timeout 120 git fetch --quiet --no-tags --depth=1 origin main
           current=$(scripts/pkg-plan-matches.sh FETCH_HEAD)
-          [[ $current == true ]] || {
-            echo "::error::A newer main commit changed the BSD packages or their pipeline. Its own run publishes them; check that it did."
-            exit 1
-          }
+          [[ $current == true ]] || scripts/newer-run-publishes.sh pkg.yml
+          echo "current=$current" >>"$GITHUB_OUTPUT"
       - name: Publish verified package assets
+        if: steps.main.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PKG_SIGNING_SHA256: ${{ vars.PKG_SIGNING_SHA256 }}
@@ -89,8 +95,10 @@ jobs:
           scripts/plan-pkg.sh > pkg-plan.json
           PKG_SIGNING_KEY_FILE=$signing_key python3 scripts/publish-pkg.py pkg-plan.json pkg-artifacts pkg-site
       - name: Archive the unsigned site
+        if: steps.main.outputs.current == 'true'
         run: tar -cf pkg-site.tar -C pkg-site .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.main.outputs.current == 'true'
         with:
           name: unsigned-pkg-site
           path: pkg-site.tar
@@ -101,6 +109,7 @@ jobs:
   sign:
     name: Sign and stage the GitHub Pages feed
     needs: assets
+    if: needs.assets.outputs.current == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: bsd-pkg
@@ -176,10 +185,12 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     permissions:
+      actions: read
       contents: read
       pages: write
       id-token: write
     outputs:
+      current: ${{ steps.main.outputs.current }}
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -188,21 +199,24 @@ jobs:
       # Again, because an older failed deployment may be retried after a newer
       # release.
       - name: Check that main still plans these packages
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           . scripts/lib/common.sh
           retry timeout 120 git fetch --quiet --no-tags --depth=1 origin main
           current=$(scripts/pkg-plan-matches.sh FETCH_HEAD)
-          [[ $current == true ]] || {
-            echo "::error::A newer main commit changed the BSD packages or their pipeline. Its own run publishes them; check that it did."
-            exit 1
-          }
+          [[ $current == true ]] || scripts/newer-run-publishes.sh pkg.yml
+          echo "current=$current" >>"$GITHUB_OUTPUT"
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deploy
+        if: steps.main.outputs.current == 'true'
         with:
           artifact_name: ${{ needs.sign.outputs.pages-artifact }}
 
   live-install:
     needs: production
+    if: needs.production.outputs.current == 'true'
     permissions:
       actions: read
       contents: read

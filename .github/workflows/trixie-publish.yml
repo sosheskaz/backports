@@ -49,6 +49,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends aptly gnupg
 
       - name: Verify publication configuration and plan sources
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           APT_SITE_URL: ${{ vars.APT_SITE_URL }}
@@ -68,9 +69,12 @@ jobs:
           main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [[ $GITHUB_SHA != "$main_sha" ]]; then
             git fetch --no-tags --depth=1 origin "$main_sha"
+            # The newer commit's run publishes the whole archive, this run's
+            # packages included, so this one skips the rest.
             if ! git diff --quiet "$GITHUB_SHA" "$main_sha" -- scripts/ packages/ packaging/ .github/workflows/build.yml .github/workflows/trixie-publish.yml; then
-              echo "::error::A newer main commit changed the archive build inputs."
-              exit 1
+              scripts/newer-run-publishes.sh build.yml
+              echo "current=false" >>"$GITHUB_OUTPUT"
+              exit
             fi
           fi
           matrix=$(scripts/changed-packages.sh --all --trixie-only)
@@ -81,12 +85,13 @@ jobs:
               jq -cn --arg package "$package" --arg source "$MANIFEST_SOURCE_PACKAGE" '{($package): $source}'
             done | jq -s 'add // {}' >"$RUNNER_TEMP/trixie-packages.json"
           mkdir -p "$RUNNER_TEMP/trixie-artifacts"
+          echo "current=true" >>"$GITHUB_OUTPUT"
 
       # A never-deployed Pages project answers every path with an error, so
       # the publisher cannot use 404 to recognize the first publication.
       - name: Check whether the Pages project has a production deployment
         id: pages
-        if: vars.APT_BOOTSTRAP == 'true'
+        if: steps.plan.outputs.current == 'true' && vars.APT_BOOTSTRAP == 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
@@ -103,6 +108,7 @@ jobs:
 
       - name: Verify prior archive, upload assets, and sign the indexes
         id: stage
+        if: steps.plan.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           APT_SITE_URL: ${{ vars.APT_SITE_URL }}
@@ -136,6 +142,7 @@ jobs:
             --project-name "$CLOUDFLARE_PAGES_PROJECT" --branch main
 
       - name: Install, upgrade, and download sources from the live archive
+        if: steps.plan.outputs.current == 'true'
         env:
           APT_SITE_URL: ${{ vars.APT_SITE_URL }}
           APT_SIGNING_FINGERPRINT: ${{ vars.APT_SIGNING_FINGERPRINT }}
