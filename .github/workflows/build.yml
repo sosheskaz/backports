@@ -19,7 +19,9 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A dispatch for one package doesn't publish the Trixie archive, so it must not
+  # take the place of a waiting push, which may have to publish it.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ inputs.package && format('-{0}', inputs.package) || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
