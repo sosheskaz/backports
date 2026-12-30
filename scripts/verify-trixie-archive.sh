@@ -74,7 +74,10 @@ for attempt in {1..12}; do
 	else
 		printf '%s\n' "$output" >&2
 		# A bad signature is a fault in the archive, not a propagation delay.
-		[[ $output != *'is not signed'* && $output != *NO_PUBKEY* ]] || exit 1
+		# APT words it differently when it still has an older index.
+		case $output in
+		*'is not signed'* | *'signature verification failed'* | *NO_PUBKEY*) exit 1 ;;
+		esac
 	fi
 	if ((attempt == 12)); then
 		echo "APT still does not get the staged snapshot from the public archive" >&2
