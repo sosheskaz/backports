@@ -371,8 +371,8 @@ Open a pull request. CI builds and smoke-tests the new package, and merging
 uploads it. Nothing else needs to change.
 
 Backports start from Debian's packaging. Rust packages can opt in to building
-from vendored crates (below), and a package can carry a source patch, as with
-the Go compiler diagnostic test. A Go program whose Debian packaging can't
+from vendored crates (below), and a package can carry source patches, as with
+two of the Go compiler's tests. A Go program whose Debian packaging can't
 be backported can instead be built from its upstream releases
 ([below](#go-programs-from-upstream)).
 
