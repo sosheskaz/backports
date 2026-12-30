@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
-REPO = "sosheskaz/ubuntu-backports"
+REPO = "sosheskaz/backports"
 WORKFLOW = ".github/workflows/pkg-baseline.yml"
 LEAVES = {"swys", "healthchecksio-cli"}
 LEAF_FILES = {f"packages/{package}.env" for package in LEAVES}

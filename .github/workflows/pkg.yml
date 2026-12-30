@@ -44,7 +44,7 @@ jobs:
   assets:
     name: Publish verified pkg release assets
     needs: validate
-    if: github.repository == 'sosheskaz/ubuntu-backports' && github.ref == 'refs/heads/main' && vars.PKG_PUBLISH_ENABLED == 'true'
+    if: github.repository == 'sosheskaz/backports' && github.ref == 'refs/heads/main' && vars.PKG_PUBLISH_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: bsd-pkg

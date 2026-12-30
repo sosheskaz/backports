@@ -28,7 +28,7 @@ wheels = [
 ]
 
 [[package]]
-name = "ubuntu-backports"
+name = "backports"
 version = "0.0.0"
 source = { virtual = "." }
 

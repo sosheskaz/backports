@@ -27,7 +27,7 @@ concurrency:
 jobs:
   baseline:
     if: >-
-      github.repository == 'sosheskaz/ubuntu-backports' &&
+      github.repository == 'sosheskaz/backports' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' || vars.PKG_PUBLISH_ENABLED != 'true')
     permissions:

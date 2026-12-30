@@ -4,7 +4,7 @@
 # build series: resolute's python3 is 3.14. Change it with the series, not
 # with Python releases (Renovate leaves it alone).
 [project]
-name = "ubuntu-backports"
+name = "backports"
 version = "0.0.0"
 requires-python = "==3.14.*"
 dependencies = []

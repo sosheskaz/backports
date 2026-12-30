@@ -31,7 +31,7 @@ jobs:
       - name: Resolve BSD package versions
         run: scripts/plan-pkg.sh > pkg-plan.json
       - name: Check published versions against signed release receipts
-        if: github.repository == 'sosheskaz/ubuntu-backports' && vars.PKG_PUBLISH_ENABLED == 'true'
+        if: github.repository == 'sosheskaz/backports' && vars.PKG_PUBLISH_ENABLED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PKG_SIGNING_SHA256: ${{ vars.PKG_SIGNING_SHA256 }}
@@ -61,7 +61,7 @@ jobs:
         id: published
         if: >-
           !inputs.full && !inputs.record-baseline &&
-          github.repository == 'sosheskaz/ubuntu-backports' && vars.PKG_PUBLISH_ENABLED == 'true'
+          github.repository == 'sosheskaz/backports' && vars.PKG_PUBLISH_ENABLED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PKG_SIGNING_SHA256: ${{ vars.PKG_SIGNING_SHA256 }}
@@ -88,7 +88,7 @@ jobs:
           if ((count == total)); then echo "build=false" >>"$GITHUB_OUTPUT"; fi
       - name: Look up a successful main-branch baseline
         id: baseline
-        if: vars.PKG_PUBLISH_ENABLED != 'true' && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.repository == 'sosheskaz/ubuntu-backports'
+        if: vars.PKG_PUBLISH_ENABLED != 'true' && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.repository == 'sosheskaz/backports'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

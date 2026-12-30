@@ -47,7 +47,7 @@ with (
 ):
     assert changed_leaves(run, "b" * 40) == {"swys"}
     assert not changed_leaves(dict(run, event="pull_request"), "b" * 40)
-    assert not changed_leaves(dict(run, head_repository={"full_name": "other/ubuntu-backports"}), "b" * 40)
+    assert not changed_leaves(dict(run, head_repository={"full_name": "other/backports"}), "b" * 40)
 
 with tempfile.TemporaryDirectory() as temporary:
     root = Path(temporary)

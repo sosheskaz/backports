@@ -16,6 +16,7 @@ release_files = publisher["release_files"]
 write_pool_map = publisher["write_pool_map"]
 read_state = publisher["read_state"]
 recover_previous_indexes = publisher["recover_previous_indexes"]
+recover_packages = publisher["recover_packages"]
 sha256 = publisher["sha256"]
 
 with tempfile.TemporaryDirectory() as directory:
@@ -136,6 +137,33 @@ with tempfile.TemporaryDirectory() as directory:
     with patch.dict(release_files.__globals__, run=release_api):
         reused = release_files(output, state["pool_history"], same_run, "trixie-4-1", "sha")
     assert reused == previous
+
+    # Unchanged packages are fetched again from their release, also when that
+    # was published before the repository was renamed. No other source will do.
+    package = {"htop": {"version": "3.4", "source": "htop"}}
+    payload_digest = reused["pool/main/h/htop/" + old.name]["sha256"]
+    for number, (owner, accepted) in enumerate(
+        (("sosheskaz/backports", True), ("sosheskaz/ubuntu-backports", True), ("someone/backports", False))
+    ):
+        imports = work / f"imports-{number}"
+        (imports / "htop").mkdir(parents=True)
+        url = f"https://github.com/{owner}/releases/download/trixie-1-1/{payload_digest}"
+        catalog = {
+            "packages": package,
+            "files": {"pool/main/h/htop/" + old.name: {"url": url, "sha256": payload_digest}},
+        }
+
+        def fetch_payload(source, target, **kwargs):
+            assert source == url, source
+            target.write_bytes(b"published payload")
+
+        try:
+            with patch.dict(recover_packages.__globals__, fetch=fetch_payload):
+                recover_packages(catalog, package, imports, "sosheskaz/backports")
+        except ValueError as error:
+            assert not accepted and "unexpected previous asset" in str(error), str(error)
+        else:
+            assert accepted and (imports / "htop" / old.name).is_file()
 
     # A different payload cannot reclaim the same path, even generations later.
     pool.mkdir(parents=True)

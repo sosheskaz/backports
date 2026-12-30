@@ -1,4 +1,4 @@
-# ubuntu-backports
+# backports
 
 Automated package builds for Debian 13 (Trixie) and Ubuntu 26.04 (Resolute). Ubuntu packages are published through two Launchpad PPAs:
 
@@ -91,7 +91,7 @@ the separate `shells/fd` port. The `go-yq` package installs `yq` and conflicts
 with the Python `textproc/yq` port.
 
 The production feed is hosted on
-[GitHub Pages](https://sosheskaz.github.io/ubuntu-backports/). Download
+[GitHub Pages](https://sosheskaz.github.io/backports/). Download
 `archive-key.pub` from your channel directory and verify its SHA-256 before
 installing it as `/usr/local/etc/pkg/keys/sosheskaz.pub`:
 
@@ -103,7 +103,7 @@ Create `/usr/local/etc/pkg/repos/Sosheskaz.conf`:
 
 ```ucl
 Sosheskaz: {
-  url: "https://sosheskaz.github.io/ubuntu-backports/pkg/freebsd/${ABI}",
+  url: "https://sosheskaz.github.io/backports/pkg/freebsd/${ABI}",
   mirror_type: "none",
   signature_type: "pubkey",
   pubkey: "/usr/local/etc/pkg/keys/sosheskaz.pub",
@@ -112,7 +112,7 @@ Sosheskaz: {
 ```
 
 For OPNsense use the URL
-`https://sosheskaz.github.io/ubuntu-backports/pkg/opnsense/26.7/${ABI}`.
+`https://sosheskaz.github.io/backports/pkg/opnsense/26.7/${ABI}`.
 This is a self-supported source for the CLI packages. Use the appliance's
 own `OPNsense` catalog for firmware and shared dependencies. On FreeBSD
 use the official ports repository for shared dependencies.
@@ -689,8 +689,8 @@ missing.
 2. **Create a dedicated signing key** (used for nothing else) and publish it:
 
    ```sh
-   gpg --quick-generate-key 'ubuntu-backports uploads <you@example.com>' rsa4096 sign 2y
-   gpg --list-secret-keys 'ubuntu-backports uploads'   # note the 40-digit fingerprint
+   gpg --quick-generate-key 'backports uploads <you@example.com>' rsa4096 sign 2y
+   gpg --list-secret-keys 'backports uploads'   # note the 40-digit fingerprint
    gpg --keyserver keyserver.ubuntu.com --send-keys <FINGERPRINT>
    ```
 

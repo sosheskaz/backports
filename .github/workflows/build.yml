@@ -364,7 +364,7 @@ jobs:
     if: >-
       !cancelled() &&
       needs.build-result.result == 'success' &&
-      github.repository == 'sosheskaz/ubuntu-backports' &&
+      github.repository == 'sosheskaz/backports' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.package)) &&
       needs.plan.outputs.publish_trixie == 'true'
