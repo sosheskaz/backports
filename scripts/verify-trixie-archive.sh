@@ -61,12 +61,22 @@ Suites: sosheskaz-trixie
 Components: main
 Signed-By: /etc/apt/keyrings/sosheskaz.asc
 SOURCES
-apt-get update --error-on=any
-# Verify the signed index that APT actually fetched, in case it reached a
-# different edge than the propagation check.
-indexes=(/var/lib/apt/lists/*_dists_sosheskaz-trixie_InRelease)
-(("${#indexes[@]}" == 1))
-cmp "${indexes[0]}" "$dist/InRelease"
+# Edges switch to a new deployment at different times, so APT can still be
+# served the old snapshot, or a mix of both, after the check above. Require the
+# signed index that APT itself fetched to be the staged one, starting from empty
+# lists each time so that nothing from an older snapshot is reused.
+for attempt in {1..12}; do
+	rm -rf /var/lib/apt/lists/*_dists_sosheskaz-trixie_* /var/lib/apt/lists/partial/*
+	if apt-get update --error-on=any; then
+		indexes=(/var/lib/apt/lists/*_dists_sosheskaz-trixie_InRelease)
+		if [[ ${#indexes[@]} == 1 ]] && cmp "${indexes[0]}" "$dist/InRelease"; then break; fi
+	fi
+	if ((attempt == 12)); then
+		echo "APT still does not get the staged snapshot from the public archive" >&2
+		exit 1
+	fi
+	sleep 5
+done
 
 install_packages=()
 if [[ -n $packages ]]; then
