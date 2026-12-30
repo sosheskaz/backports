@@ -13,7 +13,7 @@ runtime=$(container_runtime)
 
 # The image is named after its inputs, so changing a pin builds a new one.
 inputs=(.config/container/check.Containerfile .config/mise.toml pyproject.toml uv.lock)
-image=ubuntu-backports-check:$(cat "${inputs[@]}" | git hash-object --stdin | cut -c1-12)
+image=backports-check:$(cat "${inputs[@]}" | git hash-object --stdin | cut -c1-12)
 if ! "$runtime" image inspect "$image" >/dev/null 2>&1; then
 	# Only the inputs as build context: the main checkout holds .git and every
 	# worktree.

@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'sosheskaz/ubuntu-backports'
+    if: github.repository == 'sosheskaz/backports'
     permissions:
       actions: read
       contents: read

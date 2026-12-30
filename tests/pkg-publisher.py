@@ -1,5 +1,6 @@
 """Exercise the pkg publisher using a local release service fixture."""
 
+import base64
 import hashlib
 import json
 import os
@@ -97,7 +98,7 @@ elif args[:2] == ["release", "upload"]:
             "digest": "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest(),
             "fixture_bytes": path.read_bytes().hex(),
             "browser_download_url": (
-                "https://github.com/sosheskaz/ubuntu-backports/releases/download/"
+                "https://github.com/sosheskaz/backports/releases/download/"
                 f"{tag}/{path.name}"
             ),
         })
@@ -228,7 +229,7 @@ def main():
         state.write_text("[]")
         env = os.environ | {
             "PATH": f"{work}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "sosheskaz/ubuntu-backports",
+            "GITHUB_REPOSITORY": "sosheskaz/backports",
             "GITHUB_SHA": "f" * 40,
             "FAKE_GH_STATE": str(state),
             "GH_TOKEN": "fixture-token",
@@ -486,6 +487,30 @@ def main():
         state.write_text(json.dumps(modified))
         invalid_proof = publisher(["--check-plan", plan], read_only, success=False)
         assert "signature" in invalid_proof.stderr
+
+        # A receipt from before the repository was renamed still vouches for its
+        # package. One for any other repository does not, even with our signature.
+        for repository, accepted in (
+            ("sosheskaz/ubuntu-backports", True),
+            ("someone/backports", False),
+        ):
+            modified = json.loads(json.dumps(published))
+            proof = release_asset(modified, OTHER_TAG, RECEIPT)
+            envelope = json.loads(bytes.fromhex(proof["fixture_bytes"]))
+            envelope["receipt"]["repository"] = repository
+            signature = subprocess.run(
+                ["openssl", "dgst", "-sha256", "-sign", key],
+                input=json.dumps(
+                    envelope["receipt"], sort_keys=True, separators=(",", ":")
+                ).encode(),
+                check=True,
+                capture_output=True,
+            ).stdout
+            envelope["signature"] = base64.b64encode(signature).decode()
+            replace_fixture_bytes(proof, json.dumps(envelope).encode())
+            state.write_text(json.dumps(modified))
+            result = publisher(["--check-plan", plan], read_only, success=accepted)
+            assert accepted or "wrong receipt" in result.stderr, result.stderr
 
         # Neither preflight nor publication will adopt a public release with
         # assets and no authenticated receipt.

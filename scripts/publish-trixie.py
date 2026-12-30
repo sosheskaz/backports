@@ -11,6 +11,9 @@ import sys
 from pathlib import Path
 
 SUITE = "sosheskaz-trixie"
+# The signed catalog has URLs from before the repository was renamed. GitHub
+# redirects them unless a new repository takes the old name.
+RENAMED_FROM = "sosheskaz/ubuntu-backports"
 ARCHES = ("amd64", "arm64")
 DIGEST = re.compile(r"[a-f0-9]{64}")
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]+")
@@ -256,7 +259,7 @@ def recover_packages(previous, packages, import_dir, repo):
             continue
         url, digest = prior["url"], prior["sha256"]
         if not re.fullmatch(
-            rf"https://github\.com/{re.escape(repo)}/releases/download/trixie-[0-9]+-[0-9]+/[a-f0-9]{{64}}",
+            rf"https://github\.com/(?:{re.escape(repo)}|{re.escape(RENAMED_FROM)})/releases/download/trixie-[0-9]+-[0-9]+/[a-f0-9]{{64}}",
             url,
         ) or not DIGEST.fullmatch(digest):
             raise ValueError(f"unexpected previous asset {relative}")

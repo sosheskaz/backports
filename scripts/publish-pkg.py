@@ -14,7 +14,10 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-REPOSITORY = "sosheskaz/ubuntu-backports"
+REPOSITORY = "sosheskaz/backports"
+# Receipts signed before the repository was renamed are permanent, like the
+# packages that they vouch for.
+RECEIPT_REPOSITORIES = {REPOSITORY, "sosheskaz/ubuntu-backports"}
 DOWNLOAD = f"https://github.com/{REPOSITORY}/releases/download"
 CHANNELS = {
     "freebsd": ("pkg/freebsd/FreeBSD:15:amd64", "freebsd"),
@@ -415,7 +418,7 @@ def signed_digests(release, tag, asset, plan, fingerprint, work):
             )
             if (
                 receipt["version"] != 1
-                or receipt["repository"] != REPOSITORY
+                or receipt["repository"] not in RECEIPT_REPOSITORIES
                 or receipt["tag"] != tag
                 or not re.fullmatch(r"[a-f0-9]{40}", receipt["commit"])
                 or receipt["commit"] != release["target_commitish"]
