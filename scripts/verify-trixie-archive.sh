@@ -67,9 +67,14 @@ SOURCES
 # lists each time so that nothing from an older snapshot is reused.
 for attempt in {1..12}; do
 	rm -rf /var/lib/apt/lists/*_dists_sosheskaz-trixie_* /var/lib/apt/lists/partial/*
-	if apt-get update --error-on=any; then
+	if output=$(LC_ALL=C apt-get update --error-on=any 2>&1); then
+		printf '%s\n' "$output"
 		indexes=(/var/lib/apt/lists/*_dists_sosheskaz-trixie_InRelease)
 		if [[ ${#indexes[@]} == 1 ]] && cmp "${indexes[0]}" "$dist/InRelease"; then break; fi
+	else
+		printf '%s\n' "$output" >&2
+		# A bad signature is a fault in the archive, not a propagation delay.
+		[[ $output != *'is not signed'* && $output != *NO_PUBKEY* ]] || exit 1
 	fi
 	if ((attempt == 12)); then
 		echo "APT still does not get the staged snapshot from the public archive" >&2
