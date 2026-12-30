@@ -21,7 +21,7 @@ export GITHUB_REPOSITORY=example/archive GITHUB_RUN_NUMBER=5
 runs() { # NUMBER STATUS CONCLUSION ...
 	jq -n '$ARGS.positional as $a | {workflow_runs: [range(0; $a | length; 3) | {
 		run_number: ($a[.] | tonumber), status: $a[. + 1],
-		conclusion: (if $a[. + 2] == "-" then null else $a[. + 2] end), html_url: "https://example.invalid/\($a[.])"}]}' --args "$@"
+		conclusion: (if $a[. + 2] == "-" then null else $a[. + 2] end), run_attempt: ($ENV.ATTEMPT // "1" | tonumber), html_url: "https://example.invalid/\($a[.])"}]}' --args "$@"
 }
 publishes() { scripts/newer-run-publishes.sh pkg.yml >"$work/out" 2>&1; }
 yes() { publishes || { echo "expected a newer run: $1" >&2; cat "$work/out" >&2; exit 1; }; grep -qF "$2" "$work/out"; }
@@ -45,14 +45,19 @@ no 'no runs at all' 'no newer run of pkg.yml'
 # main holds now: main may have changed again without starting a run.
 for conclusion in success failure cancelled; do
 	runs 5 in_progress - 6 completed "$conclusion" >"$FAKE"
-	no "the newer run is over ($conclusion)" "has finished ($conclusion): https://example.invalid/6"
+	no "the newer run is over ($conclusion)" 'finished or was retried: https://example.invalid/6'
 done
 runs 7 completed cancelled 6 in_progress - 5 in_progress - >"$FAKE"
-no 'only the latest run is for what main holds now' 'has finished (cancelled): https://example.invalid/7'
+no 'only the latest run is for what main holds now' 'finished or was retried: https://example.invalid/7'
+ATTEMPT=2 runs 6 in_progress - 5 in_progress - >"$FAKE"
+no 'the retry may be of a job after the publishing one' 'finished or was retried: https://example.invalid/6'
 
 # GitHub can take a moment to list a run, or fail to answer.
 runs 5 in_progress - >"$FAKE.first"
 runs 6 queued - 5 in_progress - >"$FAKE"
 yes 'the run was listed late' https://example.invalid/6
+runs 6 completed cancelled 5 in_progress - >"$FAKE.first"
+runs 7 pending - 6 completed cancelled 5 in_progress - >"$FAKE"
+yes 'the run it was cancelled for was listed late' https://example.invalid/7
 rm "$FAKE"
 no 'GitHub does not answer' 'no newer run of pkg.yml'

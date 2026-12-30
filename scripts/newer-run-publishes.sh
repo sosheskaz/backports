@@ -20,18 +20,23 @@ cd "$(dirname "$0")/.."
 workflow=${1:?usage: newer-run-publishes.sh WORKFLOW_FILE}
 : "${GITHUB_REPOSITORY:?}" "${GITHUB_RUN_NUMBER:?}"
 
-# A re-run keeps its number, so it stays older than the runs after it.
-latest_run() {
+# A re-run keeps its number, so it stays older than the runs after it. A newer
+# run's own re-run doesn't count: it may be of a job after the publishing one.
+latest=
+newer_run() {
 	local runs
 	runs=$(timeout 60 gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&event=push&per_page=20") || return
-	latest=$(jq -er --argjson ours "$GITHUB_RUN_NUMBER" '.workflow_runs | max_by(.run_number)
-		| select(.run_number > $ours) | "\(.status) \(.conclusion) \(.html_url)"' <<<"$runs")
+	latest=$(jq -r --argjson ours "$GITHUB_RUN_NUMBER" '.workflow_runs | max_by(.run_number) // empty
+		| select(.run_number > $ours) | "\(.status) \(.run_attempt) \(.html_url)"' <<<"$runs") || return
+	[[ -n $latest && $latest != completed\ * && $latest == *\ 1\ * ]]
 }
 
-# GitHub lists a run a little after the push that started it.
-latest=
-retry latest_run || die "main changed what this run publishes, but no newer run of $workflow was found to publish it. Start $workflow on main."
-read -r status conclusion url <<<"$latest"
-[[ $status != completed ]] ||
-	die "This run is out of date, and a newer one has finished ($conclusion): $url. If that didn't publish what main holds, start $workflow on main."
-echo "::notice::Not publishing: main has newer packages, and $url will publish them."
+# GitHub lists a run a little after the push that started it. Until then the
+# latest one can be a run that the new one cancelled.
+if retry newer_run; then
+	echo "::notice::Not publishing: main has newer packages, and ${latest##* } will publish them."
+elif [[ -n $latest ]]; then
+	die "This run is out of date, and the newer one has finished or was retried: ${latest##* }. If that didn't publish what main holds, start $workflow on main."
+else
+	die "main changed what this run publishes, but no newer run of $workflow was found to publish it. Start $workflow on main."
+fi
