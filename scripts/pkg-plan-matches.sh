@@ -26,6 +26,7 @@ ours=$(scripts/plan-pkg.sh)
 pipeline=(
 	.github/workflows/pkg.yml .github/workflows/pkg-client.yml .github/workflows/pkg-validate.yml
 	'scripts/*-pkg.sh' 'scripts/*-pkg-*.sh' 'scripts/pkg-*' scripts/publish-pkg.py
+	scripts/newer-run-publishes.sh
 	tests/pkg-native-examples.sh # verify-pkg-site.sh runs it
 	scripts/lib/common.sh        # plan-pkg.sh sources it
 )

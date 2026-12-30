@@ -163,9 +163,12 @@ when `scripts/pkg-plan-matches.sh` finds the same BSD packages before and
 after, as for a new Debian revision.
 On `main`, `pkg.yml` runs only for pushes that change the packages or how
 they are published. Before publishing and again before deploying, it compares
-its packages with the newest `main`: unrelated commits don't matter, and if
-the packages or their pipeline changed it fails and leaves them to the newer
-run.
+its packages with the newest `main`. Unrelated commits don't matter. If the
+packages or their pipeline changed, it skips publishing and passes, because the
+newer run publishes everything `main` holds. The Trixie archive does the same,
+so pull requests can be merged without waiting for the last one to publish. A
+run fails instead if [`newer-run-publishes.sh`](scripts/newer-run-publishes.sh)
+finds no unfinished newer run to leave it to, as when an old run is retried.
 
 CI builds only the versions that aren't published yet, since a published one
 is never replaced. It downloads the others from their GitHub releases, checks
