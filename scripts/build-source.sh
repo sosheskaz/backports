@@ -131,13 +131,12 @@ if [[ $series == trixie || $package == golang-1.27 ]]; then
 	dpkg-source -x "$dsc" "$tree"
 	changelog="$message backport to Debian Trixie."
 	if [[ $package == golang-1.27 ]]; then
-		# Add the test fixes to the source package so Launchpad applies them too.
+		# Add the test fix to the source package so Launchpad applies it too.
+		go_patch=test-issue43124-use-in-memory-packages.patch
 		patches="$tree/debian/patches"
-		for go_patch in "$repo"/packages/golang-1.27/debian/patches/*.patch; do
-			install -m 644 "$go_patch" "$patches/"
-			printf '%s\n' "${go_patch##*/}" >>"$patches/series"
-		done
-		changelog='Isolate two compiler tests from the shared Go build cache.'
+		install -m 644 "$repo/packages/golang-1.27/debian/patches/$go_patch" "$patches/$go_patch"
+		printf '%s\n' "$go_patch" >>"$patches/series"
+		changelog='Isolate the compiler diagnostic test from the Go build cache.'
 	fi
 	(cd "$tree" &&
 		dch --newversion "$expected" --force-bad-version --distribution "$series" --no-auto-nmu "$changelog" &&
