@@ -1,7 +1,7 @@
 # Image for `mise run check:container`: build.yml's lint job (shellcheck,
 # actionlint, zizmor, ruff and the script tests) on the Ubuntu release CI's
 # runners use, with the tool versions pinned in .config/mise.toml.
-FROM docker.io/jdxcode/mise:2026.12.16@sha256:56408e625c655ac0a9ae581fbfc88f986ac84c2493baa4ece90601d526d872e9 AS mise
+FROM docker.io/jdxcode/mise:2026.12.19@sha256:8e23abcdcdf40603b71e82b49dd31b6f139e5a62b8fb669cfda07e4a121693f1 AS mise
 
 FROM docker.io/library/ubuntu:resolute
 # git: lint:shell lists files with it and the planner tests make scratch
